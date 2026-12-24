@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="16" y1="12" x2="112" y2="116" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E1B4B"/>
+      <stop offset="55%" stop-color="#134E4A"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+    <linearGradient id="body" x1="32" y1="36" x2="90" y2="100" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#D97706"/>
+    </linearGradient>
+    <linearGradient id="wing" x1="28" y1="54" x2="78" y2="94" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#B45309"/>
+      <stop offset="100%" stop-color="#78350F"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#bg)"/>
+  <rect x="6.75" y="6.75" width="114.5" height="114.5" rx="27.25" stroke="#5EEAD4" stroke-opacity="0.22" stroke-width="1.5"/>
+  <!-- Cute chubby American Woodcock silhouette -->
+  <ellipse cx="56" cy="76" rx="28" ry="23" fill="url(#body)"/>
+  <circle cx="71" cy="54" r="16" fill="#FBBF24"/>
+  <!-- Head stripes -->
+  <path d="M62 42 C67 39, 75 39, 80 43" stroke="#78350F" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M60 47 C66 44.5, 74 44.5, 81 48" stroke="#92400E" stroke-width="2.6" stroke-linecap="round"/>
+  <!-- Wing -->
+  <path d="M35 72 C38 61, 56 59, 68 70 C65 84, 48 92, 35 84 Z" fill="url(#wing)"/>
+  <!-- Tail -->
+  <path d="M31 74 L21 67 L25 81 Z" fill="#92400E"/>
+  <!-- Long slender Woodcock beak -->
+  <path d="M84 53 L112 58 L84 60 Z" fill="#FDE68A"/>
+  <!-- Eye -->
+  <circle cx="75" cy="51.5" r="3.4" fill="#0F172A"/>
+  <circle cx="76.2" cy="50.3" r="1.1" fill="#FFFFFF"/>
+  <!-- Feet -->
+  <path d="M52 98 L52 106 M62 98 L62 106" stroke="#FDE68A" stroke-width="3" stroke-linecap="round"/>
+  <!-- Wireless "Meep!" signal arcs near beak -->
+  <path d="M98 44 C103 46, 106 50, 106 54" stroke="#5EEAD4" stroke-width="3" stroke-linecap="round" opacity="0.95"/>
+  <path d="M102 36 C110 39, 115 46, 115 53" stroke="#38BDF8" stroke-width="3" stroke-linecap="round" opacity="0.72"/>
+</svg>

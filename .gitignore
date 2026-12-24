@@ -1,0 +1,25 @@
+# Dependencies & build outputs
+node_modules/
+ui/dist/
+target/
+crates/*/target/
+src-tauri/target/
+
+# Bundled runtime engines & firmware (never commit vendor binaries or firmware)
+runtime/
+firmware/
+*.exe
+*.dll
+*.sys
+*.msi
+*.cab
+
+# Local dev & OS files
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+.env
+.env.local
+.vscode/
+.idea/
