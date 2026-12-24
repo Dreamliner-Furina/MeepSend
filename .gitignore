@@ -17,6 +17,8 @@ firmware/
 # Local dev & OS files
 .DS_Store
 Thumbs.db
+.~*
+~$*
 *.log
 *.tmp
 .env

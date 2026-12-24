@@ -13,7 +13,13 @@ MeepSend builds upon the open-source wireless interoperability ecosystem created
 | :--- | :--- | :--- |
 | [zheznanohana/nekodrop](https://github.com/zheznanohana/nekodrop) | GPL-2.0-only | Provides the Windows user-mode Wi-Fi radio service (`NekoDropService`), AirDrop AWDL engine (`nekodrop-airdrop`), and Mutual Transfer Alliance v1 engine (`nekodrop-mtav1`) invoked over IPC (`\\.\pipe\nekodrop` and JSON-Lines). |
 
-## 2. Transitive Upstream Open-Source Projects (via `nekodrop`)
+## 2. Typography & Visual Assets
+
+| Asset | License | Usage |
+| :--- | :--- | :--- |
+| **STIX Two Text** (STI Pub Companies / Tiro Typeworks) | SIL Open Font License 1.1 (OFL-1.1) | Vector glyph outlines for the `Meep` serif wordmark app icon (`assets/meepsend-icon.svg`, `assets/meepsend-icon.png`, `src-tauri/icons/*`). Free for open-source and commercial distribution with no trademark/copyright restrictions. |
+
+## 3. Transitive Upstream Open-Source Projects (via `nekodrop`)
 
 When MeepSend's helper script (`scripts/fetch-nekodrop-engine.ps1`) downloads an official `nekodrop` release bundle, the following upstream components and their corresponding license texts are preserved in `runtime/licenses/`:
 

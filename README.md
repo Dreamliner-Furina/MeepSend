@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/meepsend-icon.svg" width="120" alt="MeepSend Woodcock Logo">
+  <img src="assets/meepsend-icon.svg" width="112" alt="MeepSend Serif Icon">
 </p>
 
 <h1 align="center">MeepSend</h1>
@@ -45,7 +45,7 @@
 
 ```text
 MeepSend/
-├── assets/                       # 丘鹬吉祥物 Logo (SVG / PNG)
+├── assets/                       # Meep 衬线矢量与多尺寸图标 (STIX Two Text, SIL OFL 1.1)
 ├── crates/
 │   └── meepsend-coordinator/     # 核心 Rust 库：单网卡双协议让权状态机、RSSI 围栏、会话保险箱、引擎桥接协议
 ├── src-tauri/                    # Windows 会议室大屏桌面壳（Tauri v2 + IPC 桥接）

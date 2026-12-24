@@ -1,5 +1,17 @@
 // SPDX-License-Identifier: GPL-2.0-only
 import { useCallback, useMemo, useRef, useState } from 'react';
+import {
+  CheckIcon,
+  CollapseIcon,
+  MeepBadge,
+  MoonIcon,
+  PlayIcon,
+  RadioIcon,
+  SendIcon,
+  ShieldIcon,
+  SunIcon,
+  TrashIcon,
+} from './components/MeepMark';
 import { invokeDesktop, isTauriRuntime } from './lib/bridge';
 import { playMeepChirp } from './lib/chirp';
 import {
@@ -14,41 +26,61 @@ import {
   formatBytes,
 } from './lib/types';
 
+type MaterialSeed = 'google-blue' | 'material-purple' | 'sage-green' | 'terracotta';
+type ColorMode = 'light' | 'dark';
+
+const MATERIAL_SEEDS: { id: MaterialSeed; label: string; hex: string }[] = [
+  { id: 'google-blue', label: 'Google 蓝', hex: '#0B57D0' },
+  { id: 'material-purple', label: 'Material 紫', hex: '#6750A4' },
+  { id: 'sage-green', label: '鼠尾草绿', hex: '#146C2E' },
+  { id: 'terracotta', label: '陶土橙', hex: '#984716' },
+];
+
+const RSSI_SHORT_LABEL: Record<RssiPreset, string> = {
+  'strict-room': '严防串房',
+  'standard-room': '标准室',
+  'open-hall': '大会堂',
+  disabled: '关闭',
+};
+
 function nowTimeLabel(): string {
   return new Date().toLocaleTimeString('zh-CN', { hour12: false });
 }
 
-const PHASE_COPY: Record<NicPhase, { title: string; sub: string; dot: string }> = {
+const PHASE_COPY: Record<NicPhase, { title: string; sub: string; busy: boolean }> = {
   'idle-windows-owned': {
-    title: '单网卡待命 · Windows 原厂驱动持有',
-    sub: '小米互传 (MTA v1) 零延迟秒连 · 收到苹果 BLE 广播时自动瞬时借卡切入 AWDL',
-    dot: '',
+    title: '单网卡就绪 · Windows 原厂驱动待命',
+    sub: '小米互传 (MTA v1) 零延迟秒连 · 收到苹果 BLE 广播时自动瞬时切入 AirDrop',
+    busy: false,
   },
   'acquiring-air-drop': {
-    title: '正在接管网卡 · 切换至 Apple AirDrop (AWDL)',
-    sub: '已暂停 MTA v1 新建连接，等待 NekoDropService 拉起用户态无线电...',
-    dot: 'airdrop',
+    title: '正在切换通道 · 唤醒 Apple AirDrop',
+    sub: '已暂停 MTA v1 新连接，等待 NekoDropService 接管无线网卡...',
+    busy: true,
   },
   'active-air-drop': {
-    title: 'Apple AirDrop 离线直传中 (AWDL 5GHz)',
-    sub: '无需路由器 · 传完后 5 秒内自动归还网卡给 Windows 原厂驱动',
-    dot: 'airdrop',
+    title: 'Apple AirDrop 离线直传中',
+    sub: '无需路由器 · 传输完成后 5 秒内自动归还 Windows 原厂驱动',
+    busy: true,
   },
   'active-mta-v1': {
-    title: '小米互传 (MTA v1) 离线直传中 (Wi-Fi Direct)',
-    sub: '直连手机临时 DIRECT-* 热点 · 无需路由器、无需登录小米账号',
-    dot: 'busy',
+    title: '小米互传 (MTA v1) 离线直传中',
+    sub: '直连临时 DIRECT-* 热点 · 无需路由器与小米账号',
+    busy: true,
   },
   'releasing-to-windows': {
-    title: 'AirDrop 完成 · 正在快速归还网卡给 Windows',
-    sub: '已发送 transfer-done，归还完成后将自动续跑排队任务',
-    dot: 'busy',
+    title: 'AirDrop 已完成 · 正在归还网卡',
+    sub: '网卡归还 Windows 后将自动续跑排队任务',
+    busy: true,
   },
 };
 
 export default function App() {
+  const [seed, setSeed] = useState<MaterialSeed>('google-blue');
+  const [colorMode, setColorMode] = useState<ColorMode>('light');
+
   const [boardName, setBoardName] = useState('3楼 · 创新大会议室');
-  const [collapsedOrb, setCollapsedOrb] = useState(false);
+  const [collapsedFab, setCollapsedFab] = useState(false);
   const [doNotDisturb, setDoNotDisturb] = useState(false);
   const [chirpEnabled, setChirpEnabled] = useState(true);
   const [rssiPreset, setRssiPreset] = useState<RssiPreset>('standard-room');
@@ -67,7 +99,7 @@ export default function App() {
       id: 'init-1',
       time: nowTimeLabel(),
       level: 'success',
-      text: 'MeepSend 单网卡协调器已就绪：已强制 NekoDropService 为 On-Demand + QuickRelease 模式。',
+      text: 'MeepSend 单网卡协调器已就绪：已强制 NekoDropService 为 On-Demand + QuickRelease。',
     },
   ]);
 
@@ -131,7 +163,7 @@ export default function App() {
               }));
               setFiles((prev) => [...newFiles, ...prev]);
               if (chirpEnabled) playMeepChirp();
-              pushLog('success', `Meep! 已安全接收来自 ${req.peerName} 的 ${req.fileNames.join(', ')}`);
+              pushLog('success', `已安全接收来自 ${req.peerName} 的 ${req.fileNames.join(', ')}`);
               if (autoPresent && newFiles[0]) {
                 setPresentingFile(newFiles[0]);
               }
@@ -142,13 +174,13 @@ export default function App() {
             if (req.protocol === 'air-drop') {
               const nextIsAirDrop = queueRef.current[0]?.protocol === 'air-drop';
               if (nextIsAirDrop) {
-                pushLog('info', '下一任务同为 AirDrop，复用热态 AWDL 无线电无需还卡');
+                pushLog('info', '下一任务同为 AirDrop，复用热态无线电无需还卡');
                 runNextFromQueue();
               } else {
                 updatePhase('releasing-to-windows');
-                pushLog('info', '发送 transfer-done，正在快速归还内置无线网卡给 Windows 原厂驱动...');
+                pushLog('info', '发送 transfer-done，正在归还内置无线网卡给 Windows 原厂驱动...');
                 window.setTimeout(() => {
-                  pushLog('success', '网卡已归还 Windows（radio=off），解除 MTA v1 radio_yield');
+                  pushLog('success', '网卡已归还 Windows（radio=off），解除 MTA v1 让权');
                   runNextFromQueue();
                 }, 900);
               }
@@ -163,7 +195,7 @@ export default function App() {
 
       if (req.protocol === 'air-drop' && phaseRef.current !== 'active-air-drop') {
         updatePhase('acquiring-air-drop');
-        pushLog('info', '已向 nekodrop-mtav1 发送 radio_yield=true，唤醒 NekoDropService 接管网卡...');
+        pushLog('info', '已通知 nekodrop-mtav1 radio_yield=true，唤醒 NekoDropService 接管网卡...');
         window.setTimeout(beginTransferPhase, 850);
       } else {
         beginTransferPhase();
@@ -182,7 +214,7 @@ export default function App() {
         setPendingQueue([...queueRef.current]);
         pushLog(
           'warn',
-          `单网卡正忙 (${phaseRef.current})，已将 [${req.protocol === 'air-drop' ? 'AirDrop' : '小米 MTA v1'}] ${req.peerName} 排入队列 #${queueRef.current.length}`,
+          `单网卡正忙，已将 [${req.protocol === 'air-drop' ? 'AirDrop' : '小米 MTA v1'}] ${req.peerName} 排入队列 #${queueRef.current.length}`,
         );
       }
     },
@@ -205,7 +237,7 @@ export default function App() {
         return;
       }
       setAwaitingApproval((prev) => [...prev, req]);
-      pushLog('info', `收到来件待大屏确认：${req.peerName} (${req.rssiDbm ?? '--'} dBm)`);
+      pushLog('info', `收到来件待确认：${req.peerName} (${req.rssiDbm ?? '--'} dBm)`);
     },
     [doNotDisturb, pushLog, rssiPreset],
   );
@@ -307,7 +339,7 @@ export default function App() {
       totalBytes: 31_800_000,
       createdAtMs: Date.now(),
     };
-    pushLog('info', '模拟双手机同时到达：小米与苹果自动触发单网卡让权队列');
+    pushLog('info', '模拟双手机同时到达：触发单网卡让权队列');
     enqueueOrRun(miReq, false);
     enqueueOrRun(apReq, false);
   };
@@ -329,15 +361,15 @@ export default function App() {
   const currentApproval = awaitingApproval[0] ?? null;
   const phaseInfo = useMemo(() => PHASE_COPY[nicPhase], [nicPhase]);
 
-  if (collapsedOrb) {
+  if (collapsedFab) {
     return (
-      <div className="orb-screen">
-        <button className="floating-orb" onClick={() => setCollapsedOrb(false)} title="展开 MeepSend 会议室大屏面板">
-          <img src="/meepsend-icon.svg" alt="MeepSend" />
+      <div className="m3-fab-screen" data-seed={seed} data-mode={colorMode}>
+        <button className="m3-extended-fab" onClick={() => setCollapsedFab(false)} title="展开 MeepSend 大屏面板">
+          <MeepBadge size={44} />
           <div style={{ textAlign: 'left' }}>
-            <div style={{ fontSize: 17, fontWeight: 800 }}>MeepSend · {boardName}</div>
-            <div style={{ fontSize: 13, color: '#94a3b8' }}>
-              {doNotDisturb ? '已暂停接收 (免打扰)' : `免联网待命中 · 已有 ${files.length} 个会议文件`}
+            <div style={{ fontSize: 16, fontWeight: 700 }}>{boardName}</div>
+            <div style={{ fontSize: 12.5, opacity: 0.8 }}>
+              {doNotDisturb ? '已开启免打扰' : `离线待命中 · 已有 ${files.length} 个会议文件`}
             </div>
           </div>
         </button>
@@ -346,235 +378,318 @@ export default function App() {
   }
 
   return (
-    <div className="kiosk-shell">
-      <header className="top-bar">
-        <div className="brand-group">
-          <img className="brand-logo" src="/meepsend-icon.svg" alt="MeepSend Woodcock Logo" />
-          <div>
-            <input
-              className="board-name-input"
-              value={boardName}
-              onChange={(e) => {
-                setBoardName(e.target.value);
-                void invokeDesktop('set_board_name', { name: e.target.value });
-              }}
-              aria-label="会议室大屏名称"
-            />
-            <div className="brand-sub">
-              <span className="pill offline">零联网离线直连</span>
-              <span className="pill apple">Apple AirDrop (AWDL)</span>
-              <span className="pill xiaomi">小米互传 / 互传联盟 (MTA v1)</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="top-actions">
-          <button
-            className={`btn ${doNotDisturb ? 'btn-dnd-active' : ''}`}
-            onClick={() =>
-              setDoNotDisturb((v) => {
-                const next = !v;
-                void invokeDesktop('set_dnd', { enabled: next });
-                return next;
-              })
-            }
-          >
-            {doNotDisturb ? '已开启免打扰' : '正常接收中'}
-          </button>
-          <button className="btn" onClick={() => setChirpEnabled((v) => !v)}>
-            {chirpEnabled ? 'Meep! 提示音：开' : 'Meep! 提示音：关'}
-          </button>
-          <button className="btn" onClick={() => setCollapsedOrb(true)}>
-            收起为大屏悬浮球
-          </button>
-        </div>
-      </header>
-
-      <section className="nic-strip">
-        <div className="nic-left">
-          <span className={`status-dot ${phaseInfo.dot}`} />
-          <div>
-            <div className="nic-title">{phaseInfo.title}</div>
-            <div className="nic-sub">{phaseInfo.sub}</div>
-          </div>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-          {activeTransfer && (
-            <div style={{ textAlign: 'right' }}>
-              <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 6 }}>
-                {activeTransfer.peerName} · {transferProgress}%
-              </div>
-              <div className="progress-bar">
-                <div className="progress-fill" style={{ width: `${transferProgress}%` }} />
+    <div className="m3-page" data-seed={seed} data-mode={colorMode}>
+      <div className="m3-shell">
+        {/* Pixel Native Top App Bar (Flat, Zero Glass) */}
+        <header className="m3-topbar">
+          <div className="m3-brand-row">
+            <MeepBadge size={54} />
+            <div style={{ minWidth: 0 }}>
+              <input
+                className="m3-board-input"
+                value={boardName}
+                onChange={(e) => {
+                  setBoardName(e.target.value);
+                  void invokeDesktop('set_board_name', { name: e.target.value });
+                }}
+                aria-label="会议室大屏名称"
+              />
+              <div className="m3-subtitle">
+                <span className="m3-chip m3-chip-primary">免联网直连</span>
+                <span className="m3-chip m3-chip-secondary">Apple AirDrop</span>
+                <span className="m3-chip">小米互传 · MTA v1</span>
               </div>
             </div>
-          )}
-          {pendingQueue.length > 0 && (
-            <span className="pill xiaomi">单卡排队等待：{pendingQueue.length} 项</span>
-          )}
-        </div>
-      </section>
+          </div>
 
-      <main className="main-grid">
-        <section className="panel">
-          <div className="panel-header">
-            <h2 className="panel-title">本次会议文件栏 ({files.length})</h2>
-            <button className="btn btn-danger" onClick={handlePurgeSession} disabled={files.length === 0}>
-              结束会议 · 一键阅后即焚
+          <div className="m3-topbar-actions">
+            <div className="m3-seed-bar" role="group" aria-label="Material 主题色">
+              {MATERIAL_SEEDS.map((s) => (
+                <button
+                  key={s.id}
+                  className={`m3-seed-dot ${seed === s.id ? 'active' : ''}`}
+                  style={{ backgroundColor: s.hex }}
+                  title={s.label}
+                  aria-label={s.label}
+                  onClick={() => setSeed(s.id)}
+                >
+                  {seed === s.id && <CheckIcon size={12} />}
+                </button>
+              ))}
+            </div>
+
+            <button
+              className="m3-icon-btn"
+              onClick={() => setColorMode((m) => (m === 'light' ? 'dark' : 'light'))}
+              title={colorMode === 'light' ? '切换深色外观' : '切换浅色外观'}
+              aria-label="切换浅色或深色外观"
+            >
+              {colorMode === 'light' ? <MoonIcon /> : <SunIcon />}
+            </button>
+
+            <button className="m3-btn m3-btn-tonal" onClick={() => setCollapsedFab(true)}>
+              <CollapseIcon />
+              收起悬浮窗
             </button>
           </div>
+        </header>
 
-          {files.length === 0 ? (
-            <div className="empty-state">
-              <h3>手机直接传到大屏，无需连公司 Wi-Fi、无需装 App</h3>
-              <p>
-                iPhone / Mac 打开「隔空投送」选 <strong>{boardName}</strong>；
-                <br />
-                小米 / Redmi / vivo / 荣耀 打开系统「互传」选 <strong>{boardName}</strong>。
-              </p>
-            </div>
-          ) : (
-            <div className="file-list">
-              {files.map((file) => (
-                <article key={file.id} className="file-card">
-                  <div className="file-info">
-                    <div className={`file-badge ${file.category}`}>
-                      {file.category === 'presentation'
-                        ? 'PPT'
-                        : file.category === 'image'
-                          ? 'IMG'
-                          : file.category === 'video'
-                            ? 'VID'
-                            : 'DOC'}
-                    </div>
-                    <div style={{ minWidth: 0 }}>
-                      <div className="file-name">{file.name}</div>
-                      <div className="file-meta">
-                        来自 {file.senderName} · {file.protocol === 'air-drop' ? 'AirDrop' : '小米 MTA v1'} ·{' '}
-                        {formatBytes(file.sizeBytes)}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="file-actions">
-                    <button className="btn btn-primary" onClick={() => handlePresentFile(file)}>
-                      全屏演示
-                    </button>
-                    <button
-                      className="btn"
-                      onClick={() => handleSendBack(file, file.protocol)}
-                      title="将该文件反向离线回传至参会者手机"
-                    >
-                      发回手机
-                    </button>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-        </section>
-
-        <aside style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-          <section className="panel">
-            <div className="panel-header">
-              <h2 className="panel-title">会议室防误发围栏 (BLE RSSI)</h2>
-              <span className="pill">已拦截隔壁：{blockedCount} 次</span>
-            </div>
-            <div className="rssi-grid">
-              {(Object.keys(RSSI_THRESHOLDS) as RssiPreset[]).map((key) => {
-                const item = RSSI_THRESHOLDS[key];
-                return (
-                  <button
-                    key={key}
-                    className={`rssi-card ${rssiPreset === key ? 'active' : ''}`}
-                    onClick={() => {
-                      setRssiPreset(key);
-                      void invokeDesktop('set_rssi_preset', { preset: key });
-                      pushLog('info', `BLE 距离围栏切换为：${item.label}`);
-                    }}
-                  >
-                    <div className="rssi-card-title">{item.label}</div>
-                    <div className="rssi-card-desc">{item.desc}</div>
-                  </button>
-                );
-              })}
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 14, color: '#94a3b8' }}>
-              <span>无人操作自动清理临时会话</span>
-              <select
-                value={autoPurgeMins}
-                onChange={(e) => setAutoPurgeMins(Number(e.target.value))}
-                style={{
-                  background: '#1e293b',
-                  color: '#f8fafc',
-                  border: '1px solid rgba(148,163,184,0.3)',
-                  borderRadius: 8,
-                  padding: '6px 10px',
-                  fontSize: 14,
-                }}
-              >
-                <option value={30}>30 分钟后自动粉碎</option>
-                <option value={60}>60 分钟后自动粉碎</option>
-                <option value={120}>120 分钟后自动粉碎</option>
-              </select>
-            </div>
-          </section>
-
-          <section className="panel">
-            <div className="panel-header">
-              <h2 className="panel-title">交互模拟器 & 调度日志</h2>
-              <span className="pill offline">Preview Mode</span>
-            </div>
-            <div className="sim-grid">
-              <button className="btn" onClick={simApple}>
-                模拟 iPhone 传 PPT
-              </button>
-              <button className="btn" onClick={simXiaomi}>
-                模拟小米传 PDF/图
-              </button>
-              <button className="btn btn-amber" onClick={simDualConflict}>
-                模拟双机并发让权
-              </button>
-              <button className="btn btn-danger" onClick={simNeighborSpam}>
-                模拟隔壁误发 (-79dBm)
-              </button>
-            </div>
-            <div className="log-box" aria-live="polite">
-              {logs.map((entry) => (
-                <div key={entry.id} className={`log-row ${entry.level}`}>
-                  [{entry.time}] {entry.text}
-                </div>
-              ))}
-            </div>
-          </section>
-        </aside>
-      </main>
-
-      {currentApproval && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true">
-          <div className="modal-card">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span className={`pill ${currentApproval.protocol === 'air-drop' ? 'apple' : 'xiaomi'}`}>
-                {currentApproval.protocol === 'air-drop' ? 'Apple AirDrop 离线直连' : '小米互传 MTA v1 离线直连'}
-              </span>
-              <span className="pill">蓝牙信号 {currentApproval.rssiDbm ?? '--'} dBm (本会议室内)</span>
+        {/* Single-NIC Live Status Banner */}
+        <section className="m3-status-card">
+          <div className="m3-status-left">
+            <div className={`m3-status-icon ${phaseInfo.busy ? 'busy' : ''}`}>
+              <RadioIcon size={22} />
             </div>
             <div>
-              <div style={{ fontSize: 28, fontWeight: 800 }}>{currentApproval.peerName} 请求发送文件</div>
-              <div style={{ fontSize: 18, color: '#cbd5e1', marginTop: 10 }}>
-                {currentApproval.fileNames.join(' · ')} ({formatBytes(currentApproval.totalBytes)})
+              <div className="m3-status-title">{phaseInfo.title}</div>
+              <div className="m3-status-sub">{phaseInfo.sub}</div>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+            {activeTransfer && (
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 6 }}>
+                  {activeTransfer.peerName} · {transferProgress}%
+                </div>
+                <div className="m3-linear-track">
+                  <div className="m3-linear-fill" style={{ width: `${transferProgress}%` }} />
+                </div>
+              </div>
+            )}
+            {pendingQueue.length > 0 && (
+              <span className="m3-chip m3-chip-warn">单卡排队中：{pendingQueue.length} 项</span>
+            )}
+          </div>
+        </section>
+
+        {/* Main 2-Column Content */}
+        <main className="m3-grid">
+          {/* Left: Meeting File Stack (Android 16 M3 Expressive 3px Segmented Stack) */}
+          <section className="m3-section">
+            <div className="m3-section-header">
+              <h2 className="m3-section-title">本次会议文件（{files.length}）</h2>
+              <button
+                className="m3-btn m3-btn-danger"
+                onClick={handlePurgeSession}
+                disabled={files.length === 0}
+              >
+                <TrashIcon />
+                结束会议 · 一键阅后即焚
+              </button>
+            </div>
+
+            {files.length === 0 ? (
+              <div className="m3-empty">
+                <MeepBadge size={56} />
+                <h3>无需连 Wi-Fi，手机直接传上大屏</h3>
+                <p>
+                  苹果设备打开「隔空投送」选择 <strong>{boardName}</strong>；
+                  <br />
+                  小米 / 红米 / vivo / 荣耀 打开系统「互传」选择 <strong>{boardName}</strong>。
+                </p>
+              </div>
+            ) : (
+              <div className="m3-seg-stack">
+                {files.map((file) => (
+                  <article key={file.id} className="m3-seg-item">
+                    <div className="m3-file-left">
+                      <div className={`m3-file-avatar ${file.category}`}>
+                        {file.category === 'presentation'
+                          ? 'PPT'
+                          : file.category === 'image'
+                            ? 'IMG'
+                            : file.category === 'video'
+                              ? 'VID'
+                              : 'DOC'}
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div className="m3-file-name">{file.name}</div>
+                        <div className="m3-file-meta">
+                          {file.senderName} · {file.protocol === 'air-drop' ? 'AirDrop' : '小米 MTA v1'} ·{' '}
+                          {formatBytes(file.sizeBytes)}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="m3-file-actions">
+                      <button className="m3-btn m3-btn-filled" onClick={() => handlePresentFile(file)}>
+                        <PlayIcon />
+                        全屏演示
+                      </button>
+                      <button
+                        className="m3-btn m3-btn-tonal"
+                        onClick={() => handleSendBack(file, file.protocol)}
+                        title="反向离线回传至参会者手机"
+                      >
+                        <SendIcon />
+                        发回手机
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Right: Guardrails & Simulator */}
+          <aside className="m3-section">
+            <div className="m3-section-header">
+              <h2 className="m3-section-title">会议室安全与围栏</h2>
+              <span className="m3-chip">已拦截隔壁：{blockedCount} 次</span>
+            </div>
+
+            <div className="m3-card">
+              {/* Authentic M3 Switches */}
+              <div className="m3-switch-row">
+                <div>
+                  <div className="m3-switch-label">会议免打扰</div>
+                  <div className="m3-switch-desc">开启后静默暂停接收所有外部来件</div>
+                </div>
+                <button
+                  role="switch"
+                  aria-checked={doNotDisturb}
+                  className={`m3-switch ${doNotDisturb ? 'on' : ''}`}
+                  onClick={() =>
+                    setDoNotDisturb((v) => {
+                      const next = !v;
+                      void invokeDesktop('set_dnd', { enabled: next });
+                      return next;
+                    })
+                  }
+                >
+                  <span className="m3-switch-thumb">{doNotDisturb && <CheckIcon size={12} />}</span>
+                </button>
+              </div>
+
+              <div className="m3-switch-row">
+                <div>
+                  <div className="m3-switch-label">收件提示音</div>
+                  <div className="m3-switch-desc">文件接收完成时播放轻柔提示音</div>
+                </div>
+                <button
+                  role="switch"
+                  aria-checked={chirpEnabled}
+                  className={`m3-switch ${chirpEnabled ? 'on' : ''}`}
+                  onClick={() => setChirpEnabled((v) => !v)}
+                >
+                  <span className="m3-switch-thumb">{chirpEnabled && <CheckIcon size={12} />}</span>
+                </button>
+              </div>
+
+              {/* Authentic M3 Connected Segmented Control for RSSI Fence */}
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                  <span className="m3-switch-label">BLE 距离围栏</span>
+                  <span style={{ fontSize: 12.5, color: 'var(--m3-supporting)' }}>
+                    {RSSI_THRESHOLDS[rssiPreset].desc}
+                  </span>
+                </div>
+                <div className="m3-segmented" role="radiogroup" aria-label="BLE 距离围栏">
+                  {(Object.keys(RSSI_THRESHOLDS) as RssiPreset[]).map((key) => {
+                    const active = rssiPreset === key;
+                    return (
+                      <button
+                        key={key}
+                        role="radio"
+                        aria-checked={active}
+                        className={`m3-seg-btn ${active ? 'active' : ''}`}
+                        onClick={() => {
+                          setRssiPreset(key);
+                          void invokeDesktop('set_rssi_preset', { preset: key });
+                          pushLog('info', `BLE 距离围栏切换为：${RSSI_THRESHOLDS[key].label}`);
+                        }}
+                      >
+                        {active && <CheckIcon size={12} />}
+                        {RSSI_SHORT_LABEL[key]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="m3-switch-row">
+                <div>
+                  <div className="m3-switch-label">无人操作自动清空</div>
+                  <div className="m3-switch-desc">防止下一场会议看到上一场临时资料</div>
+                </div>
+                <select
+                  className="m3-select"
+                  value={autoPurgeMins}
+                  onChange={(e) => setAutoPurgeMins(Number(e.target.value))}
+                >
+                  <option value={30}>30 分钟</option>
+                  <option value={60}>60 分钟</option>
+                  <option value={120}>120 分钟</option>
+                </select>
               </div>
             </div>
-            <div className="privacy-banner">
-              隐私防社死保护：为避免大屏误展示私人内容，确认接收前不渲染原始图片缩略图。
+
+            <div className="m3-section-header" style={{ marginTop: 4 }}>
+              <h2 className="m3-section-title">交互模拟器与调度日志</h2>
+              <span className="m3-chip m3-chip-secondary">Preview</span>
             </div>
-            <div className="modal-actions">
-              <button className="btn btn-danger" onClick={() => handleReject(currentApproval)}>
+
+            <div className="m3-card">
+              <div className="m3-sim-grid">
+                <button className="m3-btn m3-btn-tonal" onClick={simApple}>
+                  模拟 iPhone 传 PPT
+                </button>
+                <button className="m3-btn m3-btn-tonal" onClick={simXiaomi}>
+                  模拟小米传 PDF/图
+                </button>
+                <button className="m3-btn m3-btn-secondary" onClick={simDualConflict}>
+                  模拟双机并发让权
+                </button>
+                <button className="m3-btn m3-btn-danger" onClick={simNeighborSpam}>
+                  模拟隔壁误发 (-79dBm)
+                </button>
+              </div>
+              <div className="m3-log-box" aria-live="polite">
+                {logs.map((entry) => (
+                  <div key={entry.id} className={`m3-log-row ${entry.level}`}>
+                    [{entry.time}] {entry.text}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </aside>
+        </main>
+      </div>
+
+      {/* Material 3 Safe Approval Dialog (28px corners, zero blur) */}
+      {currentApproval && (
+        <div className="m3-scrim" role="dialog" aria-modal="true">
+          <div className="m3-dialog">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <span className={`m3-chip ${currentApproval.protocol === 'air-drop' ? 'm3-chip-primary' : 'm3-chip-warn'}`}>
+                {currentApproval.protocol === 'air-drop' ? 'Apple AirDrop 离线直连' : '小米互传 MTA v1 离线直连'}
+              </span>
+              <span className="m3-chip">信号 {currentApproval.rssiDbm ?? '--'} dBm</span>
+            </div>
+
+            <div>
+              <div style={{ fontSize: 24, fontWeight: 700, color: 'var(--m3-text)' }}>
+                {currentApproval.peerName} 请求发送文件
+              </div>
+              <div style={{ fontSize: 16, color: 'var(--m3-supporting)', marginTop: 8 }}>
+                {currentApproval.fileNames.join(' · ')}（{formatBytes(currentApproval.totalBytes)}）
+              </div>
+            </div>
+
+            <div className="m3-privacy-box">
+              <ShieldIcon size={18} />
+              隐私保护：确认接收前不显示原图预览，避免误展示私人内容。
+            </div>
+
+            <div className="m3-dialog-actions">
+              <button className="m3-btn m3-btn-lg m3-btn-outlined" onClick={() => handleReject(currentApproval)}>
                 拒绝
               </button>
-              <button className="btn" onClick={() => handleApprove(currentApproval, false)}>
+              <button className="m3-btn m3-btn-lg m3-btn-tonal" onClick={() => handleApprove(currentApproval, false)}>
                 仅接收保存
               </button>
-              <button className="btn btn-primary" onClick={() => handleApprove(currentApproval, true)}>
+              <button className="m3-btn m3-btn-lg m3-btn-filled" onClick={() => handleApprove(currentApproval, true)}>
+                <PlayIcon />
                 接收并全屏演示
               </button>
             </div>
@@ -582,19 +697,18 @@ export default function App() {
         </div>
       )}
 
+      {/* Material 3 Presentation Preview Dialog */}
       {presentingFile && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true">
-          <div className="modal-card" style={{ width: 'min(920px, 100%)', textAlign: 'center' }}>
-            <span className="pill offline" style={{ alignSelf: 'center' }}>
-              Windows 大屏全屏演示模式（在真机中将直接调用 PowerPoint / 演示器全屏打开）
-            </span>
-            <h2 style={{ fontSize: 34, margin: '8px 0' }}>{presentingFile.name}</h2>
-            <p style={{ color: '#94a3b8', fontSize: 16 }}>
-              发送者：{presentingFile.senderName} · 本地安全会话路径：{presentingFile.localPath}
+        <div className="m3-scrim" role="dialog" aria-modal="true">
+          <div className="m3-dialog" style={{ width: 'min(820px, 100%)', alignItems: 'center', textAlign: 'center' }}>
+            <span className="m3-chip m3-chip-primary">全屏演示模式（真机将直接拉起系统默认演示软件）</span>
+            <h2 style={{ fontSize: 30, margin: '6px 0' }}>{presentingFile.name}</h2>
+            <p style={{ margin: 0, fontSize: 14.5, color: 'var(--m3-supporting)' }}>
+              发送者：{presentingFile.senderName} · 本地会话路径：{presentingFile.localPath}
             </p>
-            <div style={{ display: 'flex', justifyContent: 'center', gap: 14, marginTop: 12 }}>
-              <button className="btn btn-primary" onClick={() => setPresentingFile(null)}>
-                退出演示回到文件栏
+            <div style={{ marginTop: 10 }}>
+              <button className="m3-btn m3-btn-lg m3-btn-filled" onClick={() => setPresentingFile(null)}>
+                退出演示
               </button>
             </div>
           </div>
