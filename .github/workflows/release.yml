@@ -1,0 +1,78 @@
+name: Release Windows Installer (.exe)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag name (e.g. v0.1.0)'
+        required: true
+        default: 'v0.1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    name: Build & Publish Windows x64 Setup (.exe)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Run Rust coordinator tests
+        run: cargo test --manifest-path crates/meepsend-coordinator/Cargo.toml --all-targets
+
+      - name: Install UI dependencies
+        working-directory: ui
+        run: npm ci
+
+      - name: Build Windows NSIS Setup (.exe)
+        shell: pwsh
+        run: npx --yes @tauri-apps/cli@2 build --bundles nsis
+
+      - name: Prepare release assets & SHA-256
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          $exes = Get-ChildItem -Path src-tauri/target/release/bundle/nsis -Filter "*.exe"
+          if ($exes.Count -eq 0) { throw "NSIS setup .exe not found!" }
+          foreach ($f in $exes) {
+            Copy-Item $f.FullName -Destination release-assets/
+            $hash = (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($f.Name)" | Out-File -FilePath release-assets/SHA256SUMS.txt -Append -Encoding utf8
+          }
+          Copy-Item "MeepSend使用说明.docx" -Destination release-assets/
+          Get-ChildItem release-assets
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          name: MeepSend ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }} (Windows x64)
+          generate_release_notes: true
+          body: |
+            ## MeepSend Windows 会议室大屏离线快传安装包
+
+            ### 安装包说明
+            - **`MeepSend_*_x64-setup.exe`**：Windows 10 (2004+) / Windows 11 64 位直接双击安装程序（内置中文/英文安装向导、硬件体检脚本、底层引擎拉取脚本与开源许可文件）。
+            - **`MeepSend使用说明.docx`**：前半部分为可打印单页极简上手指南，后半部分为底层原理与管理员部署手册。
+            - **`SHA256SUMS.txt`**：安装包完整性校验哈希。
+
+            ### 首次部署两步走
+            1. 双击运行 `MeepSend_*_x64-setup.exe` 完成安装；
+            2. 在安装目录中运行 `scripts\check-board-hardware.ps1` 检查网卡与蓝牙，并运行 `scripts\fetch-nekodrop-engine.ps1` 合规拉取官方 `nekodrop` 底层引擎。
+          files: |
+            release-assets/*.exe
+            release-assets/SHA256SUMS.txt
+            release-assets/MeepSend使用说明.docx

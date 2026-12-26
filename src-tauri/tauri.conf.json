@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "org.meepsend.meetingboard",
   "build": {
-    "beforeDevCommand": "npm --prefix ../ui run dev",
+    "beforeDevCommand": "npm --prefix ui run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm --prefix ../ui run build",
+    "beforeBuildCommand": "npm --prefix ui run build",
     "frontendDist": "../ui/dist"
   },
   "app": {
@@ -14,8 +14,8 @@
       {
         "label": "main",
         "title": "MeepSend · 会议室离线快传",
-        "width": 1200,
-        "height": 780,
+        "width": 1240,
+        "height": 800,
         "minWidth": 900,
         "minHeight": 620,
         "resizable": true,
@@ -30,14 +30,30 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "publisher": "MeepSend Contributors",
+    "shortDescription": "Zero-internet AirDrop & Xiaomi MTA v1 file transfer for Windows meeting boards",
+    "copyright": "Copyright (c) 2026 MeepSend Contributors (GPL-2.0-only)",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
+      "icons/128x128@2x.png",
       "icons/icon.ico"
     ],
+    "resources": {
+      "../scripts/check-board-hardware.ps1": "scripts/check-board-hardware.ps1",
+      "../scripts/fetch-nekodrop-engine.ps1": "scripts/fetch-nekodrop-engine.ps1",
+      "../LICENSE": "licenses/MeepSend-GPL-2.0.txt",
+      "../THIRD_PARTY_NOTICES.md": "licenses/THIRD_PARTY_NOTICES.md",
+      "../MeepSend使用说明.docx": "docs/MeepSend-User-Guide.docx"
+    },
     "windows": {
       "webviewInstallMode": {
         "type": "embedBootstrapper"
+      },
+      "nsis": {
+        "installMode": "perMachine",
+        "languages": ["SimpChinese", "English"],
+        "displayLanguageSelector": false
       }
     }
   }

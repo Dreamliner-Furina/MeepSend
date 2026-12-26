@@ -10,34 +10,78 @@
 </p>
 
 <p align="center">
-  <img alt="License: GPL-2.0-only" src="https://img.shields.io/badge/license-GPL--2.0--only-0d9488?style=flat&labelColor=0f172a">
-  <img alt="Platform: Windows 10/11 x64" src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-3b82f6?style=flat&labelColor=0f172a">
-  <img alt="Protocols: AirDrop + MTA v1" src="https://img.shields.io/badge/offline%20P2P-AirDrop%20%2B%20Xiaomi%20MTA%20v1-f59e0b?style=flat&labelColor=0f172a">
+  <img alt="License: GPL-2.0-only" src="https://img.shields.io/badge/license-GPL--2.0--only-0b57d0?style=flat&labelColor=1f1f1f">
+  <img alt="Platform: Windows 10/11 x64" src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0b57d0?style=flat&labelColor=1f1f1f">
+  <img alt="UI: Google Material 3" src="https://img.shields.io/badge/UI-Google%20Material%203-146c2e?style=flat&labelColor=1f1f1f">
+  <img alt="Protocols: AirDrop + MTA v1" src="https://img.shields.io/badge/offline%20P2P-AirDrop%20%2B%20Xiaomi%20MTA%20v1-984716?style=flat&labelColor=1f1f1f">
 </p>
 
 ---
 
-> **为什么叫 MeepSend？**  
-> **Mi**（小米）+ **Apple**（苹果）= **Meep** —— 同时也是丘鹬（American Woodcock）标志性的魔性叫声 *"Meep!"*。文件一到，轻轻 *"Meep!"* 一声，PPT 直接全屏上墙。
+> **使用说明书（可直接打印贴在会议室大屏旁）**：参见仓库根目录 [**MeepSend使用说明.docx**](MeepSend使用说明.docx)（第 1 页为面向普通参会者的零术语极简上手页，第 2 页起为详细原理与管理员部署手册）。
 
 > **上游致谢与合规声明**  
-> MeepSend 的底层离线无线电、AWDL 及互传联盟协议引擎以独立进程解耦方式复用开源项目 [zheznanohana/nekodrop](https://github.com/zheznanohana/nekodrop)（GPL-2.0-only）。本项目与 Apple、小米、Microsoft 或 `nekodrop` 官方团队无隶属关系；详细上游版权与许可声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+> MeepSend 的底层离线无线电、AWDL 及互传联盟协议引擎以独立进程 IPC 解耦方式复用开源项目 [zheznanohana/nekodrop](https://github.com/zheznanohana/nekodrop)（GPL-2.0-only）。图标采用开源衬线字体 **STIX Two Text**（SIL OFL 1.1）矢量轮廓绘制，零版权风险。详细声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ---
 
 ## 核心特性
 
-- **真正免联网、手机零 App（单内置网卡方案）**
+- **真正免联网、手机零 App（单内置无线网卡方案）**
   - **苹果设备（iPhone / iPad / Mac）**：原生系统「隔空投送（AirDrop / AWDL）」直连，无需连会议室 Wi-Fi、无需登录 Apple ID。
-  - **小米 / Redmi（及 vivo / 荣耀 / 魅族 / OPPO）**：原生系统「小米互传 / 互传联盟（MTA v1）」通过 **BLE 发现 + Wi-Fi Direct 临时热点直连**，无需登录小米账号、无需路由器。
-  - **单网卡智能让权调度器（`meepsend-coordinator`）**：针对只有一块内置无线网卡的大屏主机，自动在 Windows 原厂驱动（MTA v1 Wi-Fi Direct）与 `nekodrop` 用户态驱动（AirDrop AWDL）之间按需互斥排队与快速还卡（默认传完 5 秒释放），彻底解决单卡冲突。
-- **专为 75–98 寸会议室大屏打造的触控体验**
-  - **悬浮球 + 3 米清晰可视大屏面板**：大字号、大触控热区，远距离清晰识别当前会议室名称。
-  - **防社死 & 防隔壁误发**：
-    - **BLE RSSI 距离围栏**：可调信号阈值（如 `-65 dBm`），自动过滤隔壁会议室或走廊的手机广播。
-    - **来件安全确认窗**：确认接收前禁止全屏裸露显示敏感图片，必须由发言人点击大屏确认。
-  - **收到即演示 & 会议文件栏**：收到 PPT / PDF / Word / 图片 / 视频后一键全屏打开；侧边集中展示本次会议所有发言人传上来的文件，一键切换。
-  - **散会「一键阅后即焚」**：会议结束一键粉碎临时接收目录、清空传输记录并支持无人操作定时自动清理，杜绝下一场会议看到机密文件。
+  - **小米 / Redmi（及 vivo / 荣耀 / 魅族）**：原生系统「小米互传 / 互传联盟（MTA v1）」通过 **BLE 发现 + Wi-Fi Direct 临时热点直连**，无需登录小米账号、无需路由器。
+  - **单网卡智能让权调度器（`meepsend-coordinator`）**：默认由 Windows 原厂驱动持有网卡（小米 MTA v1 零延迟直连）；收到苹果唤醒自动暂停 MTA 并瞬时接管网卡运行 AWDL，传完 5 秒内快速归还；双手机并发时自动排队续传。
+- **Google 原生 Material 3 Expressive 会议室大屏体验**
+  - **零毛玻璃纯平色阶 + 动态主题**：支持 4 套 Google Seed 主题色（Google 蓝 / Material 紫 / 鼠尾草绿 / 陶土橙）与浅色 / 深色模式一键切换，采用 Android 16 3px 分段堆叠卡片、原版 52×32 M3 开关与胶囊分段控制器。
+  - **防社死 & 防隔壁误发**：内置 **BLE RSSI 距离围栏**（4 档阈值过滤隔壁会议室手机）；确认接收前严格禁止预览原图。
+  - **收到即演示 & 散会阅后即焚**：一键全屏打开 PPT / PDF / 图片 / 视频、反向发回手机、收起为角落悬浮按钮，以及一键粉碎临时会话目录与 30/60/120 分钟无人自动清理。
+
+---
+
+## 获取 Windows 安装包（`.exe`）
+
+### 方式 1：从 GitHub Releases / Actions 自动构建下载（推荐，免装开发环境）
+
+上传本仓库至 GitHub 后，内置流水线会自动在 `windows-latest` 上编译并打包可直接双击安装的 **`MeepSend_0.1.0_x64-setup.exe`**（内置中英文向导、硬件体检脚本、引擎拉取脚本与许可证文件）：
+
+1. **推送到 `main` 分支后**：打开仓库 **Actions → CI & Windows Installer Build**，在构建产物（Artifacts）中直接下载 `MeepSend-Windows-x64-Installer`；
+2. **发布正式版本**：推送标签（例如 `git tag v0.1.0 && git push origin v0.1.0`）或在 Actions 中手动触发 **Release Windows Installer (.exe)**，自动生成带 `.exe` 安装包、`SHA256SUMS.txt` 与 `MeepSend使用说明.docx` 的 GitHub Release。
+
+### 方式 2：在 Windows 电脑本地一键打包 `.exe`
+
+需要 Windows 10/11 x64、Node.js 22+、Rust 工具链及 Visual Studio 2022 C++ Build Tools：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\build-windows-installer.ps1
+# 产物输出至 .\dist\MeepSend_0.1.0_x64-setup.exe 与 .\dist\SHA256SUMS.txt
+```
+
+---
+
+## 快速部署与使用
+
+### Step 0：先给会议室大屏做 10 秒只读硬件体检
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\check-board-hardware.ps1
+```
+
+自动检测 Windows 版本、内置无线网卡 PCI ID 支持等级，以及 **BLE 外设广播（LE Peripheral Role）** 支持状态。
+
+### Step 1：安装 MeepSend 并拉取官方 `nekodrop` 底层引擎
+
+1. 双击运行 **`MeepSend_0.1.0_x64-setup.exe`** 完成安装；
+2. 运行安装目录中的 **`scripts\fetch-nekodrop-engine.ps1`**，自动从官方 GitHub Releases 拉取底层引擎并校验 SHA-256（建议首次部署前先创建 Windows 系统还原点）。
+
+### 本地预览大屏前端模拟器（macOS / Windows / Linux 通用）
+
+```bash
+cd ui
+npm ci
+npm run dev
+```
+
+打开 `http://localhost:1420` 即可体验完整 Google Material 3 大屏界面与右侧双机并发让权/RSSI 围栏模拟器。
 
 ---
 
@@ -47,60 +91,22 @@
 MeepSend/
 ├── assets/                       # Meep 衬线矢量与多尺寸图标 (STIX Two Text, SIL OFL 1.1)
 ├── crates/
-│   └── meepsend-coordinator/     # 核心 Rust 库：单网卡双协议让权状态机、RSSI 围栏、会话保险箱、引擎桥接协议
-├── src-tauri/                    # Windows 会议室大屏桌面壳（Tauri v2 + IPC 桥接）
-├── ui/                           # 会议室大屏触控前端（React + TypeScript + Vite，内置交互模拟器）
+│   └── meepsend-coordinator/     # 核心 Rust 库：单网卡让权状态机、RSSI 围栏、会议保险箱、管道协议
+├── src-tauri/                    # Windows Tauri v2 桌面壳、命名管道桥接、引擎监督与 NSIS 打包配置
+├── ui/                           # Google Material 3 Expressive 大屏前端 (React + TS + Vite)
 ├── scripts/
-│   ├── check-board-hardware.ps1  # Step 0：会议室大屏一键只读硬件体检（网卡 PCI ID + BLE 外设广播）
-│   └── fetch-nekodrop-engine.ps1 # 从 nekodrop 官方 Releases 拉取底层引擎并校验 SHA-256
-├── docs/
-│   └── ARCHITECTURE.md           # 单网卡离线直连架构与协议调度详设
-├── THIRD_PARTY_NOTICES.md        # 第三方与上游开源许可声明
-└── LICENSE                       # GNU General Public License v2.0 (GPL-2.0-only)
+│   ├── check-board-hardware.ps1  # Step 0：会议室大屏只读硬件体检脚本
+│   ├── fetch-nekodrop-engine.ps1 # 官方 nekodrop 底层引擎拉取与 SHA-256 校验脚本
+│   └── build-windows-installer.ps1 # Windows 本地一键打包 NSIS .exe 安装包脚本
+├── docs/ARCHITECTURE.md          # 单网卡离线直连架构详设
+├── .github/workflows/            # CI 测试 + Windows x64 .exe 自动构建与 Release 发布流水线
+├── MeepSend使用说明.docx          # 二合一使用说明书（单页极简版 + 详细技术手册）
+├── CHANGELOG.md · CONTRIBUTING.md · SECURITY.md · THIRD_PARTY_NOTICES.md · LICENSE
 ```
 
 ---
 
-## 快速开始
+## 许可与安全
 
-### Step 0：先给你的会议室大屏做 10 秒只读硬件体检（强烈推荐）
-
-在你的 Windows 会议室大屏一体机上运行（纯只读查询，不修改任何驱动或系统配置）：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\check-board-hardware.ps1
-```
-
-脚本会自动检测并输出：
-1. **内置无线网卡 PCI ID** 及在 `nekodrop` 中的支持等级（Diamond / Platinum / Gold / Silver / Unsupported）；
-2. **蓝牙适配器型号与 BLE 外设广播（LE Peripheral Role）支持状态**（苹果和小米离线唤醒均依赖此项）；
-3. **当前联网方式**（有线网 / Wi-Fi / 纯离线）及针对单卡方案的部署建议。
-
-### Step 1：本地预览会议室大屏 UI & 单网卡调度模拟器（macOS / Windows / Linux 通用）
-
-```bash
-cd ui
-npm install
-npm run dev
-```
-
-打开浏览器即可体验完整的会议室大屏界面，右侧提供**模拟控制条**：可一键模拟 iPhone AirDrop 来件、小米 MTA v1 来件、隔壁会议室弱信号被 RSSI 围栏拦截、单网卡自动让权切换过程、收到文件一键演示与散会阅后即焚。
-
-### Step 2：在 Windows 上拉取底层引擎并运行完整版本
-
-```powershell
-# 1. 合规拉取 nekodrop 官方引擎与 licenses/（不向仓库提交任何二进制/固件）
-.\scripts\fetch-nekodrop-engine.ps1
-
-# 2. 启动完整 Tauri Windows 桌面端（需要 Rust 工具链与 Windows 10/11 WebView2）
-cd ui && npm install && npm run build
-cd ..\src-tauri && cargo tauri dev
-```
-
----
-
-## 许可与免责声明
-
-- **许可证**：本项目基于 **[GNU General Public License v2.0 (GPL-2.0-only)](LICENSE)** 开源。
-- **固件与二进制策略**：本仓库不提交任何厂商 Wi-Fi 固件二进制或上游闭源组件；所有固件与引擎均在用户本机按需从官方源拉取并校验哈希。
-- **使用风险提示**：在 Windows 上启用 AirDrop 离线接收时，底层 `nekodrop` 服务会临时通过 UMDF 寄存器代理接管内置无线网卡；建议首次在生产会议室大屏部署前先创建 Windows 系统还原点。
+- **许可证**：**[GNU General Public License v2.0 (GPL-2.0-only)](LICENSE)**。
+- **二进制与固件策略**：本仓库不提交任何上游 `.exe` 二进制或厂商 Wi-Fi 固件；详见 [SECURITY.md](SECURITY.md) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

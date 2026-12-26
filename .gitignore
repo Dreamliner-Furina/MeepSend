@@ -1,6 +1,9 @@
 # Dependencies & build outputs
 node_modules/
 ui/dist/
+dist/
+dist-windows/
+release-assets/
 target/
 crates/*/target/
 src-tauri/target/

@@ -1,0 +1,33 @@
+name: Hardware Compatibility Report / 大屏硬件兼容报告
+description: 汇报某型号会议室大屏（无线网卡 + 蓝牙 BLE 外设广播）的实测兼容结果
+labels: ["hardware"]
+body:
+  - type: input
+    id: wifi_card
+    attributes:
+      label: 无线网卡型号与 PCI ID
+      placeholder: 例如：Intel AX201 (8086:A0F0)
+    validations:
+      required: true
+  - type: dropdown
+    id: ble_peripheral
+    attributes:
+      label: BLE 外设广播（IsPeripheralRoleSupported）
+      options:
+        - "True（支持）"
+        - "False（不支持，需外接 BLE 适配器）"
+        - "未检测"
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: 实测结果（免联网双向收发）
+      placeholder: |
+        - iPhone -> 大屏：成功/失败，速度约 XX MB/s
+        - 大屏 -> iPhone：成功/失败
+        - 小米 -> 大屏（MTA v1）：成功/失败
+        - 大屏 -> 小米（MTA v1）：成功/失败
+        - 反复切卡还给 Windows 是否稳定：
+    validations:
+      required: true

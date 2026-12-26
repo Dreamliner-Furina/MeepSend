@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-only
 mod pipe_client;
+mod runtime;
 
+use meepsend_coordinator::pipe_protocol::NekoDropPipeCommand;
 use meepsend_coordinator::{
     BoardFile, CoordinatorSnapshot, PurgeSummary, RssiPreset, SessionVault, SingleNicCoordinator,
     TransferRequest,
 };
+use runtime::{EngineSupervisor, RuntimeDiagnostics};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -16,6 +19,7 @@ pub struct AppState {
     coordinator: Mutex<SingleNicCoordinator>,
     vault: Mutex<SessionVault>,
     awaiting_approval: Mutex<Vec<TransferRequest>>,
+    supervisor: Mutex<EngineSupervisor>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -27,6 +31,7 @@ pub struct BoardStateDto {
     pub coordinator: CoordinatorSnapshot,
     pub awaiting_approval: Vec<TransferRequest>,
     pub files: Vec<BoardFile>,
+    pub runtime: RuntimeDiagnostics,
 }
 
 fn now_ms() -> u64 {
@@ -50,6 +55,7 @@ fn get_board_state(state: State<'_, AppState>) -> BoardStateDto {
     let coordinator = state.coordinator.lock().unwrap().snapshot();
     let vault = state.vault.lock().unwrap();
     let awaiting_approval = state.awaiting_approval.lock().unwrap().clone();
+    let runtime = state.supervisor.lock().unwrap().diagnostics();
     BoardStateDto {
         board_name,
         session_id: vault.session_id().to_owned(),
@@ -57,7 +63,29 @@ fn get_board_state(state: State<'_, AppState>) -> BoardStateDto {
         coordinator,
         awaiting_approval,
         files: vault.files().to_vec(),
+        runtime,
     }
+}
+
+#[tauri::command]
+fn get_runtime_diagnostics(state: State<'_, AppState>) -> RuntimeDiagnostics {
+    state.supervisor.lock().unwrap().diagnostics()
+}
+
+#[tauri::command]
+fn start_live_engines(state: State<'_, AppState>) -> Result<String, String> {
+    // Enforce single-NIC On-Demand + quick release before bringing up dual offline workers.
+    let _ = pipe_client::send_pipe_command(&NekoDropPipeCommand::SetModeOnDemand);
+    let _ = pipe_client::send_pipe_command(&NekoDropPipeCommand::SetQuickReleaseOnDemand(true));
+    let _ = pipe_client::send_pipe_command(&NekoDropPipeCommand::SetIdleSeconds(15));
+
+    let board_name = state.board_name.lock().unwrap().clone();
+    let session_dir = state.vault.lock().unwrap().session_dir();
+    state
+        .supervisor
+        .lock()
+        .unwrap()
+        .start_workers(&board_name, &session_dir)
 }
 
 #[tauri::command]
@@ -142,17 +170,27 @@ pub fn run() {
     let vault = SessionVault::new(default_vault_root(), initial_session)
         .expect("failed to initialize MeepSend meeting session vault");
 
+    // On Windows, proactively place NekoDropService into On-Demand + QuickRelease if running.
+    if EngineSupervisor::is_service_pipe_reachable() {
+        let _ = pipe_client::send_pipe_command(&NekoDropPipeCommand::SetModeOnDemand);
+        let _ = pipe_client::send_pipe_command(&NekoDropPipeCommand::SetQuickReleaseOnDemand(true));
+        let _ = pipe_client::send_pipe_command(&NekoDropPipeCommand::SetIdleSeconds(15));
+    }
+
     let app_state = AppState {
-        board_name: Mutex::new("3楼 · 大会议室大屏".to_owned()),
+        board_name: Mutex::new("3楼 · 创新大会议室".to_owned()),
         coordinator: Mutex::new(SingleNicCoordinator::default()),
         vault: Mutex::new(vault),
         awaiting_approval: Mutex::new(Vec::new()),
+        supervisor: Mutex::new(EngineSupervisor::default()),
     };
 
     tauri::Builder::default()
         .manage(app_state)
         .invoke_handler(tauri::generate_handler![
             get_board_state,
+            get_runtime_diagnostics,
+            start_live_engines,
             set_board_name,
             set_rssi_preset,
             set_dnd,

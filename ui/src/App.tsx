@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckIcon,
   CollapseIcon,
@@ -25,6 +25,14 @@ import {
   categoryOf,
   formatBytes,
 } from './lib/types';
+
+interface RuntimeDiagnostics {
+  platform: string;
+  engineDetected: boolean;
+  enginePath: string | null;
+  servicePipeReachable: boolean;
+  workersRunning: boolean;
+}
 
 type MaterialSeed = 'google-blue' | 'material-purple' | 'sage-green' | 'terracotta';
 type ColorMode = 'light' | 'dark';
@@ -94,6 +102,7 @@ export default function App() {
   const [awaitingApproval, setAwaitingApproval] = useState<TransferRequest[]>([]);
   const [files, setFiles] = useState<BoardFile[]>([]);
   const [presentingFile, setPresentingFile] = useState<BoardFile | null>(null);
+  const [runtimeDiag, setRuntimeDiag] = useState<RuntimeDiagnostics | null>(null);
   const [logs, setLogs] = useState<CoordinatorLog[]>([
     {
       id: 'init-1',
@@ -113,6 +122,19 @@ export default function App() {
       ...prev.slice(0, 39),
     ]);
   }, []);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    void invokeDesktop<RuntimeDiagnostics>('get_runtime_diagnostics').then((diag) => {
+      if (!diag) return;
+      setRuntimeDiag(diag);
+      if (diag.engineDetected && diag.servicePipeReachable) {
+        pushLog('success', `已检测到 Windows 底层引擎：${diag.enginePath ?? 'nekodrop-engine.exe'}`);
+      } else if (!diag.engineDetected) {
+        pushLog('warn', '未检测到 nekodrop-engine.exe：请运行安装目录下 scripts\\fetch-nekodrop-engine.ps1 获取底层引擎。');
+      }
+    });
+  }, [pushLog]);
 
   const updatePhase = useCallback((next: NicPhase) => {
     phaseRef.current = next;
@@ -398,6 +420,11 @@ export default function App() {
                 <span className="m3-chip m3-chip-primary">免联网直连</span>
                 <span className="m3-chip m3-chip-secondary">Apple AirDrop</span>
                 <span className="m3-chip">小米互传 · MTA v1</span>
+                {runtimeDiag && (
+                  <span className={`m3-chip ${runtimeDiag.engineDetected ? 'm3-chip-primary' : 'm3-chip-warn'}`}>
+                    {runtimeDiag.engineDetected ? '引擎已就绪' : '待安装底层引擎'}
+                  </span>
+                )}
               </div>
             </div>
           </div>

@@ -1,0 +1,31 @@
+name: Bug Report / 问题反馈
+description: 反馈软件 Bug、单网卡切换异常或会议室大屏使用问题
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 简述发生了什么、预期行为是什么。
+    validations:
+      required: true
+  - type: input
+    id: os_and_board
+    attributes:
+      label: Windows 版本与大屏/主机型号
+      placeholder: 例如：Windows 11 24H2 x64 · 希沃/MAXHUB OPS 主机
+    validations:
+      required: true
+  - type: input
+    id: phones
+    attributes:
+      label: 测试手机型号与系统版本
+      placeholder: 例如：iPhone 16 Pro (iOS 26.x) + Xiaomi 17 Pro (HyperOS)
+    validations:
+      required: true
+  - type: textarea
+    id: hardware_report
+    attributes:
+      label: 硬件体检输出（可选，推荐附上）
+      description: 运行 `powershell -ExecutionPolicy Bypass -File .\scripts\check-board-hardware.ps1` 的脱敏输出。
+      render: text

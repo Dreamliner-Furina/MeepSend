@@ -1,24 +1,29 @@
-name: CI
+name: CI & Windows Installer Build
 
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   ui-build:
+    name: UI Typecheck & Build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
       - working-directory: ui
         run: |
-          npm install
+          npm ci
           npm run build
 
   coordinator-tests:
+    name: Rust Coordinator Tests (${{ matrix.os }})
     strategy:
       matrix:
         os: [windows-latest, ubuntu-latest]
@@ -26,9 +31,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/meepsend-coordinator
       - run: cargo test --manifest-path crates/meepsend-coordinator/Cargo.toml --all-targets
 
-  windows-tauri-check:
+  windows-exe-installer:
+    name: Build Windows x64 NSIS Installer (.exe)
     needs: [ui-build, coordinator-tests]
     runs-on: windows-latest
     steps:
@@ -36,9 +45,34 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
-      - working-directory: ui
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Install UI dependencies
+        working-directory: ui
+        run: npm ci
+      - name: Build Windows NSIS Setup (.exe)
+        shell: pwsh
+        run: npx --yes @tauri-apps/cli@2 build --bundles nsis
+      - name: Collect installer & SHA-256 checksums
+        shell: pwsh
         run: |
-          npm install
-          npm run build
-      - run: cargo check --manifest-path src-tauri/Cargo.toml
+          New-Item -ItemType Directory -Force -Path dist-windows | Out-Null
+          $exes = Get-ChildItem -Path src-tauri/target/release/bundle/nsis -Filter "*.exe"
+          if ($exes.Count -eq 0) { throw "NSIS setup .exe not found!" }
+          foreach ($f in $exes) {
+            Copy-Item $f.FullName -Destination dist-windows/
+            $hash = (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($f.Name)" | Out-File -FilePath dist-windows/SHA256SUMS.txt -Append -Encoding utf8
+          }
+          Copy-Item "MeepSend使用说明.docx" -Destination dist-windows/
+          Get-ChildItem dist-windows
+      - name: Upload Windows .exe Installer Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MeepSend-Windows-x64-Installer
+          path: dist-windows/
+          if-no-files-found: error
