@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckIcon,
   CollapseIcon,
+  FlaskIcon,
   MeepBadge,
   MoonIcon,
   PlayIcon,
@@ -34,14 +35,21 @@ interface RuntimeDiagnostics {
   workersRunning: boolean;
 }
 
-type MaterialSeed = 'google-blue' | 'material-purple' | 'sage-green' | 'terracotta';
+type DesignStyle = 'claude' | 'google';
+type ClaudeAccent = 'cosmic' | 'alpine' | 'sierra';
+type GoogleAccent = 'google-blue' | 'material-purple' | 'sage-green';
 type ColorMode = 'light' | 'dark';
 
-const MATERIAL_SEEDS: { id: MaterialSeed; label: string; hex: string }[] = [
+const CLAUDE_ACCENTS: { id: ClaudeAccent; label: string; hex: string }[] = [
+  { id: 'cosmic', label: 'Cosmic 陶土橙', hex: '#C96442' },
+  { id: 'alpine', label: 'Alpine 松林绿', hex: '#3E6B4E' },
+  { id: 'sierra', label: 'Sierra 山岚蓝', hex: '#4A7396' },
+];
+
+const GOOGLE_ACCENTS: { id: GoogleAccent; label: string; hex: string }[] = [
   { id: 'google-blue', label: 'Google 蓝', hex: '#0B57D0' },
   { id: 'material-purple', label: 'Material 紫', hex: '#6750A4' },
   { id: 'sage-green', label: '鼠尾草绿', hex: '#146C2E' },
-  { id: 'terracotta', label: '陶土橙', hex: '#984716' },
 ];
 
 const RSSI_SHORT_LABEL: Record<RssiPreset, string> = {
@@ -58,7 +66,7 @@ function nowTimeLabel(): string {
 const PHASE_COPY: Record<NicPhase, { title: string; sub: string; busy: boolean }> = {
   'idle-windows-owned': {
     title: '单网卡就绪 · Windows 原厂驱动待命',
-    sub: '小米互传 (MTA v1) 零延迟秒连 · 收到苹果 BLE 广播时自动瞬时切入 AirDrop',
+    sub: '小米互传 (MTA v1) 零延迟秒连 · 收到苹果蓝牙唤醒时自动瞬时切入 AirDrop',
     busy: false,
   },
   'acquiring-air-drop': {
@@ -84,11 +92,15 @@ const PHASE_COPY: Record<NicPhase, { title: string; sub: string; busy: boolean }
 };
 
 export default function App() {
-  const [seed, setSeed] = useState<MaterialSeed>('google-blue');
+  // Default to Claude Warm Paper Editorial (touch-optimized for high-brightness Windows meeting boards)
+  const [designStyle, setDesignStyle] = useState<DesignStyle>('claude');
+  const [claudeAccent, setClaudeAccent] = useState<ClaudeAccent>('cosmic');
+  const [googleAccent, setGoogleAccent] = useState<GoogleAccent>('google-blue');
   const [colorMode, setColorMode] = useState<ColorMode>('light');
 
   const [boardName, setBoardName] = useState('3楼 · 创新大会议室');
-  const [collapsedFab, setCollapsedFab] = useState(false);
+  const [collapsedDock, setCollapsedDock] = useState(false);
+  const [showSimulator, setShowSimulator] = useState(false);
   const [doNotDisturb, setDoNotDisturb] = useState(false);
   const [chirpEnabled, setChirpEnabled] = useState(true);
   const [rssiPreset, setRssiPreset] = useState<RssiPreset>('standard-room');
@@ -116,6 +128,9 @@ export default function App() {
   const phaseRef = useRef<NicPhase>('idle-windows-owned');
   const startExecutionRef = useRef<(req: TransferRequest, autoPresent: boolean) => void>(() => {});
 
+  const activeAccent = designStyle === 'claude' ? claudeAccent : googleAccent;
+  const isEditorial = designStyle === 'claude';
+
   const pushLog = useCallback((level: CoordinatorLog['level'], text: string) => {
     setLogs((prev) => [
       { id: `${Date.now()}-${Math.random().toString(16).slice(2, 6)}`, time: nowTimeLabel(), level, text },
@@ -131,7 +146,7 @@ export default function App() {
       if (diag.engineDetected && diag.servicePipeReachable) {
         pushLog('success', `已检测到 Windows 底层引擎：${diag.enginePath ?? 'nekodrop-engine.exe'}`);
       } else if (!diag.engineDetected) {
-        pushLog('warn', '未检测到 nekodrop-engine.exe：请运行安装目录下 scripts\\fetch-nekodrop-engine.ps1 获取底层引擎。');
+        pushLog('warn', '未检测到 nekodrop-engine.exe：请运行安装目录下 scripts\\fetch-nekodrop-engine.ps1。');
       }
     });
   }, [pushLog]);
@@ -383,14 +398,14 @@ export default function App() {
   const currentApproval = awaitingApproval[0] ?? null;
   const phaseInfo = useMemo(() => PHASE_COPY[nicPhase], [nicPhase]);
 
-  if (collapsedFab) {
+  if (collapsedDock) {
     return (
-      <div className="m3-fab-screen" data-seed={seed} data-mode={colorMode}>
-        <button className="m3-extended-fab" onClick={() => setCollapsedFab(false)} title="展开 MeepSend 大屏面板">
-          <MeepBadge size={44} />
+      <div className="fab-screen" data-design={designStyle} data-accent={activeAccent} data-mode={colorMode}>
+        <button className="floating-dock-btn" onClick={() => setCollapsedDock(false)} title="展开 MeepSend 大屏面板">
+          <MeepBadge size={48} editorial={isEditorial} />
           <div style={{ textAlign: 'left' }}>
-            <div style={{ fontSize: 16, fontWeight: 700 }}>{boardName}</div>
-            <div style={{ fontSize: 12.5, opacity: 0.8 }}>
+            <div style={{ fontFamily: 'var(--ui-font-display)', fontSize: 18, fontWeight: 600 }}>{boardName}</div>
+            <div style={{ fontSize: 13.5, color: 'var(--ui-supporting)' }}>
               {doNotDisturb ? '已开启免打扰' : `离线待命中 · 已有 ${files.length} 个会议文件`}
             </div>
           </div>
@@ -400,15 +415,15 @@ export default function App() {
   }
 
   return (
-    <div className="m3-page" data-seed={seed} data-mode={colorMode}>
-      <div className="m3-shell">
-        {/* Pixel Native Top App Bar (Flat, Zero Glass) */}
-        <header className="m3-topbar">
-          <div className="m3-brand-row">
-            <MeepBadge size={54} />
+    <div className="board-page" data-design={designStyle} data-accent={activeAccent} data-mode={colorMode}>
+      {/* Top App Bar */}
+      <div className="topbar-wrap">
+        <header className="topbar">
+          <div className="brand-row">
+            <MeepBadge size={58} editorial={isEditorial} />
             <div style={{ minWidth: 0 }}>
               <input
-                className="m3-board-input"
+                className="board-name-input"
                 value={boardName}
                 onChange={(e) => {
                   setBoardName(e.target.value);
@@ -416,12 +431,12 @@ export default function App() {
                 }}
                 aria-label="会议室大屏名称"
               />
-              <div className="m3-subtitle">
-                <span className="m3-chip m3-chip-primary">免联网直连</span>
-                <span className="m3-chip m3-chip-secondary">Apple AirDrop</span>
-                <span className="m3-chip">小米互传 · MTA v1</span>
+              <div className="brand-meta">
+                <span className="ui-chip ui-chip-primary">免联网离线直连</span>
+                <span className="ui-chip">Apple AirDrop</span>
+                <span className="ui-chip">小米互传 · MTA v1</span>
                 {runtimeDiag && (
-                  <span className={`m3-chip ${runtimeDiag.engineDetected ? 'm3-chip-primary' : 'm3-chip-warn'}`}>
+                  <span className={`ui-chip ${runtimeDiag.engineDetected ? 'ui-chip-primary' : 'ui-chip-warn'}`}>
                     {runtimeDiag.engineDetected ? '引擎已就绪' : '待安装底层引擎'}
                   </span>
                 )}
@@ -429,75 +444,103 @@ export default function App() {
             </div>
           </div>
 
-          <div className="m3-topbar-actions">
-            <div className="m3-seed-bar" role="group" aria-label="Material 主题色">
-              {MATERIAL_SEEDS.map((s) => (
-                <button
-                  key={s.id}
-                  className={`m3-seed-dot ${seed === s.id ? 'active' : ''}`}
-                  style={{ backgroundColor: s.hex }}
-                  title={s.label}
-                  aria-label={s.label}
-                  onClick={() => setSeed(s.id)}
-                >
-                  {seed === s.id && <CheckIcon size={12} />}
-                </button>
-              ))}
+          <div className="topbar-controls">
+            {/* Design Style Switcher: Claude Editorial vs Google Native */}
+            <div className="style-switch" role="group" aria-label="界面风格">
+              <button
+                className={`style-switch-btn ${designStyle === 'claude' ? 'active' : ''}`}
+                onClick={() => setDesignStyle('claude')}
+              >
+                Claude 暖纸
+              </button>
+              <button
+                className={`style-switch-btn ${designStyle === 'google' ? 'active' : ''}`}
+                onClick={() => setDesignStyle('google')}
+              >
+                Google 原生
+              </button>
+            </div>
+
+            {/* Theme Accent Swatches */}
+            <div className="accent-bar" role="group" aria-label="强调色">
+              {designStyle === 'claude'
+                ? CLAUDE_ACCENTS.map((a) => (
+                    <button
+                      key={a.id}
+                      className={`accent-dot ${claudeAccent === a.id ? 'active' : ''}`}
+                      style={{ backgroundColor: a.hex }}
+                      title={a.label}
+                      aria-label={a.label}
+                      onClick={() => setClaudeAccent(a.id)}
+                    >
+                      {claudeAccent === a.id && <CheckIcon size={12} />}
+                    </button>
+                  ))
+                : GOOGLE_ACCENTS.map((a) => (
+                    <button
+                      key={a.id}
+                      className={`accent-dot ${googleAccent === a.id ? 'active' : ''}`}
+                      style={{ backgroundColor: a.hex }}
+                      title={a.label}
+                      aria-label={a.label}
+                      onClick={() => setGoogleAccent(a.id)}
+                    >
+                      {googleAccent === a.id && <CheckIcon size={12} />}
+                    </button>
+                  ))}
             </div>
 
             <button
-              className="m3-icon-btn"
+              className="icon-btn"
               onClick={() => setColorMode((m) => (m === 'light' ? 'dark' : 'light'))}
               title={colorMode === 'light' ? '切换深色外观' : '切换浅色外观'}
               aria-label="切换浅色或深色外观"
             >
               {colorMode === 'light' ? <MoonIcon /> : <SunIcon />}
             </button>
-
-            <button className="m3-btn m3-btn-tonal" onClick={() => setCollapsedFab(true)}>
-              <CollapseIcon />
-              收起悬浮窗
-            </button>
           </div>
         </header>
+      </div>
 
+      {/* Main Content Shell */}
+      <div className="board-shell">
         {/* Single-NIC Live Status Banner */}
-        <section className="m3-status-card">
-          <div className="m3-status-left">
-            <div className={`m3-status-icon ${phaseInfo.busy ? 'busy' : ''}`}>
+        <section className="status-banner">
+          <div className="status-left">
+            <div className={`status-icon-box ${phaseInfo.busy ? 'busy' : ''}`}>
               <RadioIcon size={22} />
             </div>
             <div>
-              <div className="m3-status-title">{phaseInfo.title}</div>
-              <div className="m3-status-sub">{phaseInfo.sub}</div>
+              <div className="status-title">{phaseInfo.title}</div>
+              <div className="status-sub">{phaseInfo.sub}</div>
             </div>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
             {activeTransfer && (
               <div style={{ textAlign: 'right' }}>
-                <div style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 6 }}>
+                <div style={{ fontSize: 14.5, fontWeight: 700, marginBottom: 6, fontVariantNumeric: 'tabular-nums' }}>
                   {activeTransfer.peerName} · {transferProgress}%
                 </div>
-                <div className="m3-linear-track">
-                  <div className="m3-linear-fill" style={{ width: `${transferProgress}%` }} />
+                <div className="progress-track">
+                  <div className="progress-fill" style={{ width: `${transferProgress}%` }} />
                 </div>
               </div>
             )}
             {pendingQueue.length > 0 && (
-              <span className="m3-chip m3-chip-warn">单卡排队中：{pendingQueue.length} 项</span>
+              <span className="ui-chip ui-chip-warn">单卡排队中：{pendingQueue.length} 项</span>
             )}
           </div>
         </section>
 
-        {/* Main 2-Column Content */}
-        <main className="m3-grid">
-          {/* Left: Meeting File Stack (Android 16 M3 Expressive 3px Segmented Stack) */}
-          <section className="m3-section">
-            <div className="m3-section-header">
-              <h2 className="m3-section-title">本次会议文件（{files.length}）</h2>
+        {/* Main 2-Column Workspace */}
+        <main className="board-grid">
+          {/* Left: Meeting Files (0px Unified Hairline Card in Claude / 3px Segmented Stack in Google) */}
+          <section className="col-section">
+            <div className="section-header">
+              <h2 className="section-title">本次会议文件（{files.length}）</h2>
               <button
-                className="m3-btn m3-btn-danger"
+                className="ui-btn ui-btn-danger"
                 onClick={handlePurgeSession}
                 disabled={files.length === 0}
               >
@@ -507,21 +550,29 @@ export default function App() {
             </div>
 
             {files.length === 0 ? (
-              <div className="m3-empty">
-                <MeepBadge size={56} />
-                <h3>无需连 Wi-Fi，手机直接传上大屏</h3>
+              <div className="empty-board">
+                <MeepBadge size={60} editorial={isEditorial} />
+                <h3>无需连 Wi-Fi，手机直接把文件传上大屏</h3>
                 <p>
-                  苹果设备打开「隔空投送」选择 <strong>{boardName}</strong>；
-                  <br />
-                  小米 / 红米 / vivo / 荣耀 打开系统「互传」选择 <strong>{boardName}</strong>。
+                  参会者打开手机蓝牙和 Wi-Fi 开关，无需加入公司网络、无需安装任何 App，直接投送至 <strong>{boardName}</strong>。
                 </p>
+                <div className="guide-pair">
+                  <div className="guide-tile">
+                    <div className="guide-tile-title">苹果 iPhone / iPad / Mac</div>
+                    <div className="guide-tile-body">选中文件 → 点「共享」→「隔空投送」→ 选择本会议室大屏名称</div>
+                  </div>
+                  <div className="guide-tile">
+                    <div className="guide-tile-title">小米 / 红米 / vivo / 荣耀</div>
+                    <div className="guide-tile-body">打开「小米互传 / 互传」→ 选中文件点「发送」→ 选择本会议室大屏</div>
+                  </div>
+                </div>
               </div>
             ) : (
-              <div className="m3-seg-stack">
+              <div className="file-stack">
                 {files.map((file) => (
-                  <article key={file.id} className="m3-seg-item">
-                    <div className="m3-file-left">
-                      <div className={`m3-file-avatar ${file.category}`}>
+                  <article key={file.id} className="file-row">
+                    <div className="file-left">
+                      <div className={`file-tag ${file.category}`}>
                         {file.category === 'presentation'
                           ? 'PPT'
                           : file.category === 'image'
@@ -531,20 +582,20 @@ export default function App() {
                               : 'DOC'}
                       </div>
                       <div style={{ minWidth: 0 }}>
-                        <div className="m3-file-name">{file.name}</div>
-                        <div className="m3-file-meta">
+                        <div className="file-name">{file.name}</div>
+                        <div className="file-meta">
                           {file.senderName} · {file.protocol === 'air-drop' ? 'AirDrop' : '小米 MTA v1'} ·{' '}
                           {formatBytes(file.sizeBytes)}
                         </div>
                       </div>
                     </div>
-                    <div className="m3-file-actions">
-                      <button className="m3-btn m3-btn-filled" onClick={() => handlePresentFile(file)}>
+                    <div className="file-actions">
+                      <button className="ui-btn ui-btn-filled" onClick={() => handlePresentFile(file)}>
                         <PlayIcon />
                         全屏演示
                       </button>
                       <button
-                        className="m3-btn m3-btn-tonal"
+                        className="ui-btn ui-btn-tonal"
                         onClick={() => handleSendBack(file, file.protocol)}
                         title="反向离线回传至参会者手机"
                       >
@@ -558,24 +609,23 @@ export default function App() {
             )}
           </section>
 
-          {/* Right: Guardrails & Simulator */}
-          <aside className="m3-section">
-            <div className="m3-section-header">
-              <h2 className="m3-section-title">会议室安全与围栏</h2>
-              <span className="m3-chip">已拦截隔壁：{blockedCount} 次</span>
+          {/* Right: Guardrails & Touch Controls */}
+          <aside className="col-section">
+            <div className="section-header">
+              <h2 className="section-title">会议室安全与围栏</h2>
+              <span className="ui-chip">已拦截隔壁：{blockedCount} 次</span>
             </div>
 
-            <div className="m3-card">
-              {/* Authentic M3 Switches */}
-              <div className="m3-switch-row">
+            <div className="panel-card">
+              <div className="setting-row">
                 <div>
-                  <div className="m3-switch-label">会议免打扰</div>
-                  <div className="m3-switch-desc">开启后静默暂停接收所有外部来件</div>
+                  <div className="setting-label">会议免打扰</div>
+                  <div className="setting-desc">开启后静默暂停接收所有外部来件</div>
                 </div>
                 <button
                   role="switch"
                   aria-checked={doNotDisturb}
-                  className={`m3-switch ${doNotDisturb ? 'on' : ''}`}
+                  className={`ui-switch ${doNotDisturb ? 'on' : ''}`}
                   onClick={() =>
                     setDoNotDisturb((v) => {
                       const next = !v;
@@ -584,34 +634,33 @@ export default function App() {
                     })
                   }
                 >
-                  <span className="m3-switch-thumb">{doNotDisturb && <CheckIcon size={12} />}</span>
+                  <span className="ui-switch-thumb">{doNotDisturb && !isEditorial && <CheckIcon size={12} />}</span>
                 </button>
               </div>
 
-              <div className="m3-switch-row">
+              <div className="setting-row">
                 <div>
-                  <div className="m3-switch-label">收件提示音</div>
-                  <div className="m3-switch-desc">文件接收完成时播放轻柔提示音</div>
+                  <div className="setting-label">收件提示音</div>
+                  <div className="setting-desc">文件落地完成后播放轻柔提示音</div>
                 </div>
                 <button
                   role="switch"
                   aria-checked={chirpEnabled}
-                  className={`m3-switch ${chirpEnabled ? 'on' : ''}`}
+                  className={`ui-switch ${chirpEnabled ? 'on' : ''}`}
                   onClick={() => setChirpEnabled((v) => !v)}
                 >
-                  <span className="m3-switch-thumb">{chirpEnabled && <CheckIcon size={12} />}</span>
+                  <span className="ui-switch-thumb">{chirpEnabled && !isEditorial && <CheckIcon size={12} />}</span>
                 </button>
               </div>
 
-              {/* Authentic M3 Connected Segmented Control for RSSI Fence */}
               <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-                  <span className="m3-switch-label">BLE 距离围栏</span>
-                  <span style={{ fontSize: 12.5, color: 'var(--m3-supporting)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                  <span className="setting-label">BLE 距离围栏</span>
+                  <span style={{ fontSize: 13.5, color: 'var(--ui-supporting)' }}>
                     {RSSI_THRESHOLDS[rssiPreset].desc}
                   </span>
                 </div>
-                <div className="m3-segmented" role="radiogroup" aria-label="BLE 距离围栏">
+                <div className="seg-control" role="radiogroup" aria-label="BLE 距离围栏">
                   {(Object.keys(RSSI_THRESHOLDS) as RssiPreset[]).map((key) => {
                     const active = rssiPreset === key;
                     return (
@@ -619,14 +668,14 @@ export default function App() {
                         key={key}
                         role="radio"
                         aria-checked={active}
-                        className={`m3-seg-btn ${active ? 'active' : ''}`}
+                        className={`seg-btn ${active ? 'active' : ''}`}
                         onClick={() => {
                           setRssiPreset(key);
                           void invokeDesktop('set_rssi_preset', { preset: key });
                           pushLog('info', `BLE 距离围栏切换为：${RSSI_THRESHOLDS[key].label}`);
                         }}
                       >
-                        {active && <CheckIcon size={12} />}
+                        {active && !isEditorial && <CheckIcon size={12} />}
                         {RSSI_SHORT_LABEL[key]}
                       </button>
                     );
@@ -634,88 +683,118 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="m3-switch-row">
+              <div className="setting-row">
                 <div>
-                  <div className="m3-switch-label">无人操作自动清空</div>
-                  <div className="m3-switch-desc">防止下一场会议看到上一场临时资料</div>
+                  <div className="setting-label">无人操作自动清空</div>
+                  <div className="setting-desc">防止下一场会议看到上一场临时资料</div>
                 </div>
-                <select
-                  className="m3-select"
-                  value={autoPurgeMins}
-                  onChange={(e) => setAutoPurgeMins(Number(e.target.value))}
-                >
-                  <option value={30}>30 分钟</option>
-                  <option value={60}>60 分钟</option>
-                  <option value={120}>120 分钟</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="m3-section-header" style={{ marginTop: 4 }}>
-              <h2 className="m3-section-title">交互模拟器与调度日志</h2>
-              <span className="m3-chip m3-chip-secondary">Preview</span>
-            </div>
-
-            <div className="m3-card">
-              <div className="m3-sim-grid">
-                <button className="m3-btn m3-btn-tonal" onClick={simApple}>
-                  模拟 iPhone 传 PPT
-                </button>
-                <button className="m3-btn m3-btn-tonal" onClick={simXiaomi}>
-                  模拟小米传 PDF/图
-                </button>
-                <button className="m3-btn m3-btn-secondary" onClick={simDualConflict}>
-                  模拟双机并发让权
-                </button>
-                <button className="m3-btn m3-btn-danger" onClick={simNeighborSpam}>
-                  模拟隔壁误发 (-79dBm)
-                </button>
-              </div>
-              <div className="m3-log-box" aria-live="polite">
-                {logs.map((entry) => (
-                  <div key={entry.id} className={`m3-log-row ${entry.level}`}>
-                    [{entry.time}] {entry.text}
-                  </div>
-                ))}
+                <div className="seg-control seg-control-3" role="radiogroup" aria-label="无人操作自动清空时长">
+                  {[30, 60, 120].map((mins) => {
+                    const active = autoPurgeMins === mins;
+                    return (
+                      <button
+                        key={mins}
+                        role="radio"
+                        aria-checked={active}
+                        className={`seg-btn ${active ? 'active' : ''}`}
+                        onClick={() => setAutoPurgeMins(mins)}
+                      >
+                        {mins}分
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           </aside>
         </main>
+
+        {/* Collapsible Simulator Drawer (Hidden by default so real meeting rooms stay clutter-free & 1-screen fit) */}
+        {showSimulator && (
+          <section className="sim-drawer">
+            <div className="section-header">
+              <h2 className="section-title" style={{ fontSize: 17 }}>交互模拟器与单网卡调度日志</h2>
+              <button className="ui-btn ui-btn-surface ui-btn-compact" onClick={() => setShowSimulator(false)}>
+                收起模拟面板
+              </button>
+            </div>
+            <div className="sim-actions-row">
+              <button className="ui-btn ui-btn-tonal" onClick={simApple}>
+                模拟 iPhone 传 PPT
+              </button>
+              <button className="ui-btn ui-btn-tonal" onClick={simXiaomi}>
+                模拟小米传 PDF/图
+              </button>
+              <button className="ui-btn ui-btn-surface" onClick={simDualConflict}>
+                模拟双机并发让权
+              </button>
+              <button className="ui-btn ui-btn-danger" onClick={simNeighborSpam}>
+                模拟隔壁误发 (-79dBm)
+              </button>
+            </div>
+            <div className="log-box" aria-live="polite">
+              {logs.map((entry) => (
+                <div key={entry.id} className={`log-row ${entry.level}`}>
+                  [{entry.time}] {entry.text}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Ergonomic Bottom Touch Dock (Standing Presenter Easy Reach Zone on 75-98" Boards) */}
+        <footer className="bottom-dock">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <button
+              className={`ui-btn ${showSimulator ? 'ui-btn-tonal' : 'ui-btn-surface'}`}
+              onClick={() => setShowSimulator((v) => !v)}
+            >
+              <FlaskIcon />
+              {showSimulator ? '隐藏演示模拟器与日志' : '展开演示模拟器与日志'}
+            </button>
+            <span style={{ fontSize: 13.5, color: 'var(--ui-supporting)' }}>
+              已适配 Windows 触控大屏（≥ 52px 触控热区 · 零滚屏防误触）
+            </span>
+          </div>
+
+          <button className="ui-btn ui-btn-tonal" onClick={() => setCollapsedDock(true)}>
+            <CollapseIcon />
+            收起为角落悬浮窗
+          </button>
+        </footer>
       </div>
 
-      {/* Material 3 Safe Approval Dialog (28px corners, zero blur) */}
+      {/* Safe Approval Dialog (Zero Blur, Huge 60px Touch Buttons) */}
       {currentApproval && (
-        <div className="m3-scrim" role="dialog" aria-modal="true">
-          <div className="m3-dialog">
+        <div className="scrim" role="dialog" aria-modal="true">
+          <div className="dialog-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-              <span className={`m3-chip ${currentApproval.protocol === 'air-drop' ? 'm3-chip-primary' : 'm3-chip-warn'}`}>
+              <span className={`ui-chip ${currentApproval.protocol === 'air-drop' ? 'ui-chip-primary' : 'ui-chip-warn'}`}>
                 {currentApproval.protocol === 'air-drop' ? 'Apple AirDrop 离线直连' : '小米互传 MTA v1 离线直连'}
               </span>
-              <span className="m3-chip">信号 {currentApproval.rssiDbm ?? '--'} dBm</span>
+              <span className="ui-chip">蓝牙信号 {currentApproval.rssiDbm ?? '--'} dBm</span>
             </div>
 
             <div>
-              <div style={{ fontSize: 24, fontWeight: 700, color: 'var(--m3-text)' }}>
-                {currentApproval.peerName} 请求发送文件
-              </div>
-              <div style={{ fontSize: 16, color: 'var(--m3-supporting)', marginTop: 8 }}>
+              <div className="dialog-title">{currentApproval.peerName} 请求发送文件</div>
+              <div style={{ fontSize: 17, color: 'var(--ui-supporting)', marginTop: 10, fontVariantNumeric: 'tabular-nums' }}>
                 {currentApproval.fileNames.join(' · ')}（{formatBytes(currentApproval.totalBytes)}）
               </div>
             </div>
 
-            <div className="m3-privacy-box">
-              <ShieldIcon size={18} />
-              隐私保护：确认接收前不显示原图预览，避免误展示私人内容。
+            <div className="privacy-banner">
+              <ShieldIcon size={19} />
+              隐私保护：确认接收前不渲染原图缩略图，防止会议室大屏误展示私人内容。
             </div>
 
-            <div className="m3-dialog-actions">
-              <button className="m3-btn m3-btn-lg m3-btn-outlined" onClick={() => handleReject(currentApproval)}>
+            <div className="dialog-actions">
+              <button className="ui-btn ui-btn-xl ui-btn-surface" onClick={() => handleReject(currentApproval)}>
                 拒绝
               </button>
-              <button className="m3-btn m3-btn-lg m3-btn-tonal" onClick={() => handleApprove(currentApproval, false)}>
+              <button className="ui-btn ui-btn-xl ui-btn-tonal" onClick={() => handleApprove(currentApproval, false)}>
                 仅接收保存
               </button>
-              <button className="m3-btn m3-btn-lg m3-btn-filled" onClick={() => handleApprove(currentApproval, true)}>
+              <button className="ui-btn ui-btn-xl ui-btn-filled" onClick={() => handleApprove(currentApproval, true)}>
                 <PlayIcon />
                 接收并全屏演示
               </button>
@@ -724,17 +803,19 @@ export default function App() {
         </div>
       )}
 
-      {/* Material 3 Presentation Preview Dialog */}
+      {/* Fullscreen Presentation Preview Dialog */}
       {presentingFile && (
-        <div className="m3-scrim" role="dialog" aria-modal="true">
-          <div className="m3-dialog" style={{ width: 'min(820px, 100%)', alignItems: 'center', textAlign: 'center' }}>
-            <span className="m3-chip m3-chip-primary">全屏演示模式（真机将直接拉起系统默认演示软件）</span>
-            <h2 style={{ fontSize: 30, margin: '6px 0' }}>{presentingFile.name}</h2>
-            <p style={{ margin: 0, fontSize: 14.5, color: 'var(--m3-supporting)' }}>
+        <div className="scrim" role="dialog" aria-modal="true">
+          <div className="dialog-card" style={{ width: 'min(840px, 100%)', alignItems: 'center', textAlign: 'center' }}>
+            <span className="ui-chip ui-chip-primary">全屏演示模式（真机将直接拉起系统默认演示软件）</span>
+            <h2 className="dialog-title" style={{ fontSize: 32, margin: '8px 0' }}>
+              {presentingFile.name}
+            </h2>
+            <p style={{ margin: 0, fontSize: 15, color: 'var(--ui-supporting)' }}>
               发送者：{presentingFile.senderName} · 本地会话路径：{presentingFile.localPath}
             </p>
-            <div style={{ marginTop: 10 }}>
-              <button className="m3-btn m3-btn-lg m3-btn-filled" onClick={() => setPresentingFile(null)}>
+            <div style={{ marginTop: 12 }}>
+              <button className="ui-btn ui-btn-xl ui-btn-filled" onClick={() => setPresentingFile(null)}>
                 退出演示
               </button>
             </div>
