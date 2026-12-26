@@ -113,6 +113,12 @@ fn set_dnd(enabled: bool, state: State<'_, AppState>) -> CoordinatorSnapshot {
 }
 
 #[tauri::command]
+fn set_idle_seconds(seconds: u32) -> Result<(), String> {
+    let clamped = seconds.clamp(5, 60);
+    pipe_client::send_pipe_command(&NekoDropPipeCommand::SetIdleSeconds(clamped))
+}
+
+#[tauri::command]
 fn approve_transfer(
     transfer_id: String,
     state: State<'_, AppState>,
@@ -194,6 +200,7 @@ pub fn run() {
             set_board_name,
             set_rssi_preset,
             set_dnd,
+            set_idle_seconds,
             approve_transfer,
             reject_transfer,
             purge_session,

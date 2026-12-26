@@ -350,6 +350,8 @@ body,
   font-size: 15.5px;
   font-weight: 600;
   font-family: inherit;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: transform 0.12s ease, opacity 0.12s ease, background-color 0.15s ease;
 }
@@ -623,6 +625,12 @@ body,
 .file-tag.image {
   background: var(--ui-secondary-container);
   color: var(--ui-on-secondary-container);
+}
+
+.file-tag.note {
+  background: var(--ui-warn-bg);
+  color: var(--ui-warn-fg);
+  border-color: color-mix(in srgb, var(--ui-warn-fg) 26%, transparent);
 }
 
 .file-name {
@@ -1033,6 +1041,611 @@ body,
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+/* ==================== 2x2 SWITCH MATRIX IN SETTINGS ==================== */
+.toggle-grid-2x2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+@media (max-width: 720px) {
+  .toggle-grid-2x2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.toggle-tile {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--ui-inner-radius);
+  background: var(--ui-surface-container);
+  border: 1px solid var(--ui-outline-variant);
+}
+
+/* ==================== FILE FILTER PILLS & ROW UTILITY BUTTONS ==================== */
+.filter-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.filter-pill {
+  min-height: 36px;
+  padding: 0 13px;
+  border-radius: var(--ui-btn-radius);
+  border: 1px solid var(--ui-outline-variant);
+  background: var(--ui-card);
+  color: var(--ui-supporting);
+  font-size: 13.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.filter-pill.active {
+  background: var(--ui-primary-container);
+  color: var(--ui-on-primary-container);
+  border-color: color-mix(in srgb, var(--ui-primary) 42%, transparent);
+}
+
+.pin-btn,
+.remove-icon-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--ui-btn-radius);
+  border: 1px solid var(--ui-outline-variant);
+  background: var(--ui-surface-container);
+  color: var(--ui-supporting);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.12s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.pin-btn:active,
+.remove-icon-btn:active {
+  transform: scale(0.94);
+}
+
+.pin-btn.active {
+  background: var(--ui-primary-container);
+  color: var(--ui-primary);
+  border-color: var(--ui-primary);
+}
+
+.remove-icon-btn:hover {
+  background: var(--ui-crit-bg);
+  color: var(--ui-crit-fg);
+  border-color: color-mix(in srgb, var(--ui-crit-fg) 26%, transparent);
+}
+
+/* ==================== CROSS-ECOSYSTEM RELAY DIALOG ==================== */
+.relay-file-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.relay-file-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--ui-inner-radius);
+  border: 1px solid var(--ui-outline-variant);
+  background: var(--ui-surface-container);
+  color: var(--ui-text);
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.relay-file-item.checked {
+  background: var(--ui-primary-container);
+  border-color: var(--ui-primary);
+}
+
+.relay-checkbox {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1.5px solid var(--ui-outline);
+  background: var(--ui-card);
+  color: var(--ui-on-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.relay-checkbox.checked {
+  background: var(--ui-primary);
+  border-color: var(--ui-primary);
+}
+
+.relay-file-name {
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.relay-file-meta {
+  font-size: 12.5px;
+  color: var(--ui-supporting);
+  margin-top: 2px;
+}
+
+/* ==================== QUICK OFFLINE MEMO COMPOSER ==================== */
+.note-textarea {
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: var(--ui-inner-radius);
+  border: 1.5px solid var(--ui-outline-variant);
+  background: var(--ui-surface-container);
+  color: var(--ui-text);
+  font-family: var(--ui-font-body);
+  font-size: 15.5px;
+  line-height: 1.65;
+  resize: vertical;
+  user-select: text;
+}
+
+.note-textarea:focus {
+  outline: none;
+  background: var(--ui-card);
+  border-color: var(--ui-primary);
+}
+
+/* ==================== 6-METER GUEST ONBOARDING GUIDE BOARD ==================== */
+.dialog-card.guide-board-dialog {
+  width: min(880px, 100%);
+  align-items: center;
+  gap: 24px;
+}
+
+.guide-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: 6px 0;
+}
+
+.guide-hero-kicker {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ui-supporting);
+}
+
+.guide-hero-name {
+  font-family: var(--ui-font-display);
+  font-size: 46px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ui-text);
+  line-height: 1.15;
+}
+
+.guide-steps-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+@media (max-width: 780px) {
+  .guide-steps-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.guide-step-card {
+  padding: 20px 22px;
+  border-radius: var(--ui-card-radius);
+  background: var(--ui-surface-container);
+  border: 1px solid var(--ui-outline-variant);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.guide-step-badge {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ui-primary);
+}
+
+.guide-step-title {
+  margin: 0;
+  font-family: var(--ui-font-display);
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--ui-text);
+}
+
+.guide-step-list {
+  margin: 2px 0 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--ui-supporting);
+}
+
+.guide-step-list strong {
+  color: var(--ui-text);
+}
+
+/* ==================== ENHANCED FULLSCREEN PRESENTER STAGE ==================== */
+.stage-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: var(--ui-canvas);
+  color: var(--ui-text);
+  display: flex;
+  flex-direction: column;
+}
+
+.stage-topbar {
+  padding: 14px 26px;
+  background: var(--ui-card);
+  border-bottom: 1px solid var(--ui-outline-variant);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.stage-filename {
+  font-family: var(--ui-font-display);
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--ui-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 480px;
+}
+
+.stage-meta {
+  font-size: 13px;
+  color: var(--ui-supporting);
+  margin-top: 2px;
+}
+
+.stage-timer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--ui-btn-radius);
+  background: var(--ui-surface-container);
+  border: 1px solid var(--ui-outline-variant);
+}
+
+.stage-timer-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: calc(var(--ui-btn-radius) - 2px);
+  border: none;
+  background: var(--ui-card);
+  color: var(--ui-text);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.stage-timer-main.warn {
+  background: var(--ui-warn-bg);
+  color: var(--ui-warn-fg);
+}
+
+.stage-timer-presets {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.stage-preset-btn {
+  min-height: 34px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ui-supporting);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.stage-preset-btn.active {
+  background: var(--ui-primary-container);
+  color: var(--ui-on-primary-container);
+}
+
+.stage-body {
+  flex: 1;
+  min-height: 0;
+  padding: 20px 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.stage-canvas-box {
+  position: relative;
+  width: 100%;
+  max-width: 1240px;
+  height: 100%;
+  background: var(--ui-card);
+  border: 1px solid var(--ui-outline-variant);
+  border-radius: var(--ui-card-radius);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.stage-image {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  user-select: none;
+}
+
+.stage-note-sheet {
+  width: 100%;
+  height: 100%;
+  padding: 40px 56px;
+  overflow-y: auto;
+}
+
+.stage-note-kicker {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ui-primary);
+  margin-bottom: 10px;
+}
+
+.stage-note-title {
+  margin: 0 0 20px;
+  font-family: var(--ui-font-display);
+  font-size: 34px;
+  font-weight: 600;
+  color: var(--ui-text);
+}
+
+.stage-note-body {
+  margin: 0;
+  white-space: pre-wrap;
+  font-family: var(--ui-font-body);
+  font-size: 20px;
+  line-height: 1.85;
+  color: var(--ui-text);
+}
+
+.stage-slide-mock {
+  max-width: 780px;
+  padding: 40px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+.stage-slide-title {
+  margin: 0;
+  font-family: var(--ui-font-display);
+  font-size: 40px;
+  font-weight: 600;
+  color: var(--ui-text);
+  line-height: 1.25;
+}
+
+.stage-slide-sub {
+  margin: 0;
+  font-size: 17px;
+  color: var(--ui-supporting);
+}
+
+.stage-slide-hint {
+  margin-top: 8px;
+  padding: 16px 20px;
+  border-radius: var(--ui-inner-radius);
+  background: var(--ui-surface-container);
+  border: 1px solid var(--ui-outline-variant);
+  font-size: 14.5px;
+  line-height: 1.65;
+  color: var(--ui-supporting);
+}
+
+.stage-slide-hint strong {
+  color: var(--ui-text);
+}
+
+.stage-ink-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  touch-action: none;
+}
+
+.stage-ink-canvas.active {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
+.stage-toast {
+  position: absolute;
+  bottom: 32px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px 20px;
+  border-radius: 999px;
+  background: var(--ui-primary);
+  color: var(--ui-on-primary);
+  font-size: 14px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.stage-dock {
+  padding: 12px 26px 16px;
+  background: var(--ui-card);
+  border-top: 1px solid var(--ui-outline-variant);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.stage-ink-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ink-swatch-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--ui-btn-radius);
+  background: var(--ui-surface-container);
+  border: 1px solid var(--ui-outline-variant);
+}
+
+.ink-swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.12s ease;
+}
+
+.ink-swatch.active {
+  box-shadow: 0 0 0 2px var(--ui-card), 0 0 0 4px var(--ui-text);
+  transform: scale(1.06);
+}
+
+/* ==================== GLOBAL DRAG & DROP OVERLAY ==================== */
+.dropzone-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  background: color-mix(in srgb, var(--ui-canvas) 86%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 36px;
+}
+
+.dropzone-box {
+  width: min(680px, 100%);
+  padding: 56px 36px;
+  border-radius: var(--ui-dialog-radius);
+  background: var(--ui-card);
+  border: 2px dashed var(--ui-primary);
+  color: var(--ui-primary);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.dropzone-title {
+  font-family: var(--ui-font-display);
+  font-size: 28px;
+  font-weight: 600;
+  color: var(--ui-text);
+}
+
+.dropzone-sub {
+  font-size: 15.5px;
+  color: var(--ui-supporting);
+}
+
+/* ==================== ENHANCED INTERACTIVE CORNER DOCK ==================== */
+.corner-dock-shell {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  border-radius: var(--ui-card-radius);
+  background: var(--ui-card);
+  border: 1px solid var(--ui-outline-variant);
+}
+
+[data-design='google'] .corner-dock-shell {
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14);
+}
+
+.corner-dock-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  border: none;
+  background: transparent;
+  color: var(--ui-text);
+  padding: 0;
+  cursor: pointer;
+}
+
+.corner-dock-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 14px;
+  border-left: 1px solid var(--ui-outline-variant);
+}
+
+.status-pulse {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ui-primary);
+  flex-shrink: 0;
+}
+
+.status-pulse.busy {
+  background: var(--ui-warn-fg);
+}
+
+.status-pulse.muted {
+  background: var(--ui-outline);
 }
 
 /* ==================== COLLAPSIBLE SIMULATOR BAR (CLEAN MEETING MODE BY DEFAULT) ==================== */

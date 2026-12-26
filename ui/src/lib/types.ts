@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
-export type Protocol = 'air-drop' | 'xiaomi-mta-v1';
+export type Protocol = 'air-drop' | 'xiaomi-mta-v1' | 'local-board';
+
+export type TransferProtocol = 'air-drop' | 'xiaomi-mta-v1';
 
 export type Direction = 'inbound' | 'outbound';
 
-export type FileCategory = 'presentation' | 'document' | 'image' | 'video' | 'other';
+export type FileCategory = 'presentation' | 'document' | 'image' | 'video' | 'note' | 'other';
 
 export type NicPhase =
   | 'idle-windows-owned'
@@ -16,7 +18,7 @@ export type RssiPreset = 'strict-room' | 'standard-room' | 'open-hall' | 'disabl
 
 export interface TransferRequest {
   id: string;
-  protocol: Protocol;
+  protocol: TransferProtocol;
   direction: Direction;
   peerId: string;
   peerName: string;
@@ -36,6 +38,11 @@ export interface BoardFile {
   senderName: string;
   protocol: Protocol;
   receivedAtMs: number;
+  pinned?: boolean;
+  /** Optional browser object URL for locally imported images or saved annotated snapshots. */
+  previewUrl?: string;
+  /** Optional plain-text / markdown body for offline meeting memos. */
+  textContent?: string;
 }
 
 export interface CoordinatorLog {
@@ -62,8 +69,15 @@ export function formatBytes(bytes: number): string {
 export function categoryOf(filename: string): FileCategory {
   const ext = filename.split('.').pop()?.toLowerCase() ?? '';
   if (['ppt', 'pptx', 'key', 'odp'].includes(ext)) return 'presentation';
-  if (['pdf', 'doc', 'docx', 'xls', 'xlsx', 'txt', 'md'].includes(ext)) return 'document';
+  if (['md', 'txt'].includes(ext)) return 'note';
+  if (['pdf', 'doc', 'docx', 'xls', 'xlsx'].includes(ext)) return 'document';
   if (['jpg', 'jpeg', 'png', 'heic', 'webp', 'gif'].includes(ext)) return 'image';
   if (['mp4', 'mov', 'mkv', 'webm'].includes(ext)) return 'video';
   return 'other';
+}
+
+export function protocolBadgeLabel(protocol: Protocol): string {
+  if (protocol === 'air-drop') return 'AirDrop';
+  if (protocol === 'xiaomi-mta-v1') return '小米 MTA v1';
+  return '本机大屏';
 }

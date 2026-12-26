@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
-import React from 'react';
-import { ArrowLeftIcon, CheckIcon, MoonIcon, ShieldIcon, SunIcon } from './MeepMark';
+import React, { useState } from 'react';
+import { ArrowLeftIcon, CheckIcon, CopyIcon, MoonIcon, ShieldIcon, SunIcon } from './MeepMark';
 import { RSSI_THRESHOLDS, RssiPreset } from '../lib/types';
 
 export type DesignStyle = 'claude' | 'google';
@@ -50,11 +50,17 @@ interface SettingsViewProps {
   onDoNotDisturbChange: (on: boolean) => void;
   chirpEnabled: boolean;
   onChirpEnabledChange: (on: boolean) => void;
+  autoPresentOnApprove: boolean;
+  onAutoPresentOnApproveChange: (on: boolean) => void;
+  launchMinimizedOnBoot: boolean;
+  onLaunchMinimizedOnBootChange: (on: boolean) => void;
   rssiPreset: RssiPreset;
   onRssiPresetChange: (preset: RssiPreset) => void;
   blockedCount: number;
   autoPurgeMins: number;
   onAutoPurgeMinsChange: (mins: number) => void;
+  idleKeepaliveSecs: number;
+  onIdleKeepaliveSecsChange: (secs: number) => void;
   runtimeDiag: RuntimeDiagnostics | null;
   onResetDefaults: () => void;
   onBack: () => void;
@@ -75,16 +81,39 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onDoNotDisturbChange,
   chirpEnabled,
   onChirpEnabledChange,
+  autoPresentOnApprove,
+  onAutoPresentOnApproveChange,
+  launchMinimizedOnBoot,
+  onLaunchMinimizedOnBootChange,
   rssiPreset,
   onRssiPresetChange,
   blockedCount,
   autoPurgeMins,
   onAutoPurgeMinsChange,
+  idleKeepaliveSecs,
+  onIdleKeepaliveSecsChange,
   runtimeDiag,
   onResetDefaults,
   onBack,
 }) => {
   const isEditorial = designStyle === 'claude';
+  const [copiedDiag, setCopiedDiag] = useState(false);
+
+  const handleCopyDiagnostics = () => {
+    const report = [
+      `MeepSend v0.1.0 (GPL-2.0-only) 会议室运维诊断报告`,
+      `大屏名称: ${boardName}`,
+      `设计风格: ${designStyle} (${colorMode})`,
+      `BLE 围栏: ${RSSI_THRESHOLDS[rssiPreset].label} | 已拦截隔壁: ${blockedCount} 次`,
+      `单网卡热态保活: ${idleKeepaliveSecs} 秒 | 无人自动清理: ${autoPurgeMins} 分钟`,
+      `开机悬浮窗: ${launchMinimizedOnBoot ? '开启' : '关闭'} | 自动演示: ${autoPresentOnApprove ? '开启' : '关闭'}`,
+      `底层引擎: ${runtimeDiag ? (runtimeDiag.engineDetected ? runtimeDiag.enginePath ?? 'detected' : 'not-found') : 'web-preview'}`,
+    ].join('\n');
+
+    void navigator.clipboard?.writeText(report).catch(() => {});
+    setCopiedDiag(true);
+    window.setTimeout(() => setCopiedDiag(false), 2000);
+  };
 
   return (
     <>
@@ -97,7 +126,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </button>
             <div>
               <h1 className="settings-page-title">大屏设置</h1>
-              <div className="settings-page-sub">外观风格、强调色、会议室名称与隐私防误发围栏（自动保存）</div>
+              <div className="settings-page-sub">外观风格、强调色、会议室安全围栏与单网卡运维参数（自动保存）</div>
             </div>
           </div>
 
@@ -107,7 +136,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       <div className="board-shell">
         <main className="settings-grid">
-          {/* Left Column: Appearance & Design System */}
+          {/* Left Column: Appearance & Single-NIC Engine */}
           <section className="col-section">
             <div className="section-header">
               <h2 className="section-title">外观与设计风格</h2>
@@ -117,7 +146,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="panel-card">
               {/* Design Style Visual Preview Cards */}
               <div>
-                <div className="setting-label" style={{ marginBottom: 10 }}>
+                <div className="setting-label" style={{ marginBottom: 8 }}>
                   设计语言
                 </div>
                 <div className="style-card-grid">
@@ -157,7 +186,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
               {/* Accent Color Selector */}
               <div>
-                <div className="setting-label" style={{ marginBottom: 10 }}>
+                <div className="setting-label" style={{ marginBottom: 8 }}>
                   主题强调色
                 </div>
                 <div className="accent-card-grid">
@@ -232,25 +261,50 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
 
-            {/* Engine & Compliance Card */}
-            <div className="panel-card" style={{ gap: 12 }}>
-              <div className="setting-row" style={{ minHeight: 36 }}>
+            {/* Single-NIC Engine Tuning & IT Diagnostics Card */}
+            <div className="panel-card" style={{ gap: 14 }}>
+              <div className="setting-row" style={{ minHeight: 42 }}>
                 <div>
-                  <div className="setting-label">单网卡离线调度引擎</div>
-                  <div className="setting-desc">
-                    {runtimeDiag
-                      ? runtimeDiag.engineDetected
-                        ? `已就绪：${runtimeDiag.enginePath ?? 'nekodrop-engine.exe'}`
-                        : '未检测到 nekodrop-engine.exe，请运行 scripts\\fetch-nekodrop-engine.ps1'
-                      : '当前为交互预览模式 · Windows 实机将自动连接 \\\\.\\pipe\\nekodrop'}
-                  </div>
+                  <div className="setting-label">单网卡连传热态保活</div>
+                  <div className="setting-desc">AirDrop 传完后保留短暂热态再还卡，避免连续多份文件反复切驱动</div>
                 </div>
-                <span className={`ui-chip ${runtimeDiag?.engineDetected ? 'ui-chip-primary' : ''}`}>
-                  {runtimeDiag?.engineDetected ? '实机已连接' : 'On-Demand 模式'}
-                </span>
+                <div className="seg-control seg-control-3" role="radiogroup" aria-label="单网卡热态保活时长">
+                  {[5, 15, 30].map((secs) => {
+                    const active = idleKeepaliveSecs === secs;
+                    return (
+                      <button
+                        key={secs}
+                        role="radio"
+                        aria-checked={active}
+                        className={`seg-btn ${active ? 'active' : ''}`}
+                        onClick={() => onIdleKeepaliveSecsChange(secs)}
+                      >
+                        {secs}秒
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              <div className="setting-desc" style={{ borderTop: '1px solid var(--ui-outline-variant)', paddingTop: 10 }}>
-                图标衬线字体：STIX Two Text（SIL OFL 1.1 免版权） · 上游无线电引擎：zheznanohana/nekodrop（GPL-2.0-only 独立进程解耦）
+
+              <div
+                className="setting-row"
+                style={{ minHeight: 36, borderTop: '1px solid var(--ui-outline-variant)', paddingTop: 12 }}
+              >
+                <div className="setting-desc" style={{ marginTop: 0 }}>
+                  {runtimeDiag
+                    ? runtimeDiag.engineDetected
+                      ? `引擎就绪：${runtimeDiag.enginePath ?? 'nekodrop-engine.exe'}`
+                      : '未检测到 nekodrop-engine.exe（可运行 fetch-nekodrop-engine.ps1）'
+                    : '字体：STIX Two Text (OFL 1.1) · 引擎：zheznanohana/nekodrop (GPL-2.0-only)'}
+                </div>
+                <button
+                  className="ui-btn ui-btn-surface ui-btn-compact"
+                  style={{ minHeight: 38, padding: '0 12px', fontSize: 13 }}
+                  onClick={handleCopyDiagnostics}
+                >
+                  {copiedDiag ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
+                  {copiedDiag ? '已复制诊断' : '复制诊断'}
+                </button>
               </div>
             </div>
           </section>
@@ -280,41 +334,76 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 />
               </div>
 
-              {/* Do Not Disturb Switch */}
-              <div className="setting-row">
-                <div>
-                  <div className="setting-label">会议免打扰</div>
-                  <div className="setting-desc">重要汇报期间一键暂停接收所有外部手机来件</div>
+              {/* 2x2 Ergonomic Touch Switch Matrix */}
+              <div className="toggle-grid-2x2">
+                <div className="toggle-tile">
+                  <div style={{ minWidth: 0 }}>
+                    <div className="setting-label" style={{ fontSize: 15 }}>会议免打扰</div>
+                    <div className="setting-desc" style={{ fontSize: 12.5 }}>汇报时暂停一切来件</div>
+                  </div>
+                  <button
+                    role="switch"
+                    aria-checked={doNotDisturb}
+                    className={`ui-switch ${doNotDisturb ? 'on' : ''}`}
+                    onClick={() => onDoNotDisturbChange(!doNotDisturb)}
+                  >
+                    <span className="ui-switch-thumb">{doNotDisturb && !isEditorial && <CheckIcon size={12} />}</span>
+                  </button>
                 </div>
-                <button
-                  role="switch"
-                  aria-checked={doNotDisturb}
-                  className={`ui-switch ${doNotDisturb ? 'on' : ''}`}
-                  onClick={() => onDoNotDisturbChange(!doNotDisturb)}
-                >
-                  <span className="ui-switch-thumb">{doNotDisturb && !isEditorial && <CheckIcon size={12} />}</span>
-                </button>
-              </div>
 
-              {/* Arrival Chirp Switch */}
-              <div className="setting-row">
-                <div>
-                  <div className="setting-label">收件提示音</div>
-                  <div className="setting-desc">文件接收完成后播放一声轻柔的“Meep!”提示音</div>
+                <div className="toggle-tile">
+                  <div style={{ minWidth: 0 }}>
+                    <div className="setting-label" style={{ fontSize: 15 }}>收件提示音</div>
+                    <div className="setting-desc" style={{ fontSize: 12.5 }}>完成时轻播 Meep 声</div>
+                  </div>
+                  <button
+                    role="switch"
+                    aria-checked={chirpEnabled}
+                    className={`ui-switch ${chirpEnabled ? 'on' : ''}`}
+                    onClick={() => onChirpEnabledChange(!chirpEnabled)}
+                  >
+                    <span className="ui-switch-thumb">{chirpEnabled && !isEditorial && <CheckIcon size={12} />}</span>
+                  </button>
                 </div>
-                <button
-                  role="switch"
-                  aria-checked={chirpEnabled}
-                  className={`ui-switch ${chirpEnabled ? 'on' : ''}`}
-                  onClick={() => onChirpEnabledChange(!chirpEnabled)}
-                >
-                  <span className="ui-switch-thumb">{chirpEnabled && !isEditorial && <CheckIcon size={12} />}</span>
-                </button>
+
+                <div className="toggle-tile">
+                  <div style={{ minWidth: 0 }}>
+                    <div className="setting-label" style={{ fontSize: 15 }}>确认即全屏演示</div>
+                    <div className="setting-desc" style={{ fontSize: 12.5 }}>审稿会收件自动上台</div>
+                  </div>
+                  <button
+                    role="switch"
+                    aria-checked={autoPresentOnApprove}
+                    className={`ui-switch ${autoPresentOnApprove ? 'on' : ''}`}
+                    onClick={() => onAutoPresentOnApproveChange(!autoPresentOnApprove)}
+                  >
+                    <span className="ui-switch-thumb">
+                      {autoPresentOnApprove && !isEditorial && <CheckIcon size={12} />}
+                    </span>
+                  </button>
+                </div>
+
+                <div className="toggle-tile">
+                  <div style={{ minWidth: 0 }}>
+                    <div className="setting-label" style={{ fontSize: 15 }}>开机自启悬浮窗</div>
+                    <div className="setting-desc" style={{ fontSize: 12.5 }}>一体机开机角落待命</div>
+                  </div>
+                  <button
+                    role="switch"
+                    aria-checked={launchMinimizedOnBoot}
+                    className={`ui-switch ${launchMinimizedOnBoot ? 'on' : ''}`}
+                    onClick={() => onLaunchMinimizedOnBootChange(!launchMinimizedOnBoot)}
+                  >
+                    <span className="ui-switch-thumb">
+                      {launchMinimizedOnBoot && !isEditorial && <CheckIcon size={12} />}
+                    </span>
+                  </button>
+                </div>
               </div>
 
               {/* BLE RSSI Fence */}
               <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                   <span className="setting-label">BLE 距离围栏</span>
                   <span style={{ fontSize: 13.5, color: 'var(--ui-supporting)', fontVariantNumeric: 'tabular-nums' }}>
                     {RSSI_THRESHOLDS[rssiPreset].label} · {RSSI_THRESHOLDS[rssiPreset].desc}
@@ -364,9 +453,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
 
-            {/* Privacy & Zero-Cloud Architecture Card (Visually balances Left Engine Card) */}
+            {/* Privacy & Zero-Cloud Architecture Card */}
             <div className="panel-card" style={{ gap: 12 }}>
-              <div className="setting-row" style={{ minHeight: 36 }}>
+              <div className="setting-row" style={{ minHeight: 34 }}>
                 <div>
                   <div className="setting-label">会议室隐私安全保障</div>
                   <div className="setting-desc">全程离线点对点传输，绝不经由公司内网或任何第三方云端服务器</div>
