@@ -1,18 +1,24 @@
 // SPDX-License-Identifier: GPL-2.0-only
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CheckIcon,
   CollapseIcon,
   FlaskIcon,
   MeepBadge,
-  MoonIcon,
   PlayIcon,
   RadioIcon,
   SendIcon,
+  SettingsIcon,
   ShieldIcon,
-  SunIcon,
   TrashIcon,
 } from './components/MeepMark';
+import {
+  ClaudeAccent,
+  ColorMode,
+  DesignStyle,
+  GoogleAccent,
+  RuntimeDiagnostics,
+  SettingsView,
+} from './components/SettingsView';
 import { invokeDesktop, isTauriRuntime } from './lib/bridge';
 import { playMeepChirp } from './lib/chirp';
 import {
@@ -27,37 +33,27 @@ import {
   formatBytes,
 } from './lib/types';
 
-interface RuntimeDiagnostics {
-  platform: string;
-  engineDetected: boolean;
-  enginePath: string | null;
-  servicePipeReachable: boolean;
-  workersRunning: boolean;
+const STORAGE_KEY = 'meepsend_board_prefs_v1';
+
+interface SavedPrefs {
+  designStyle: DesignStyle;
+  claudeAccent: ClaudeAccent;
+  googleAccent: GoogleAccent;
+  colorMode: ColorMode;
+  boardName: string;
+  rssiPreset: RssiPreset;
+  autoPurgeMins: number;
+  chirpEnabled: boolean;
 }
 
-type DesignStyle = 'claude' | 'google';
-type ClaudeAccent = 'cosmic' | 'alpine' | 'sierra';
-type GoogleAccent = 'google-blue' | 'material-purple' | 'sage-green';
-type ColorMode = 'light' | 'dark';
-
-const CLAUDE_ACCENTS: { id: ClaudeAccent; label: string; hex: string }[] = [
-  { id: 'cosmic', label: 'Cosmic 陶土橙', hex: '#C96442' },
-  { id: 'alpine', label: 'Alpine 松林绿', hex: '#3E6B4E' },
-  { id: 'sierra', label: 'Sierra 山岚蓝', hex: '#4A7396' },
-];
-
-const GOOGLE_ACCENTS: { id: GoogleAccent; label: string; hex: string }[] = [
-  { id: 'google-blue', label: 'Google 蓝', hex: '#0B57D0' },
-  { id: 'material-purple', label: 'Material 紫', hex: '#6750A4' },
-  { id: 'sage-green', label: '鼠尾草绿', hex: '#146C2E' },
-];
-
-const RSSI_SHORT_LABEL: Record<RssiPreset, string> = {
-  'strict-room': '严防串房',
-  'standard-room': '标准室',
-  'open-hall': '大会堂',
-  disabled: '关闭',
-};
+function loadPrefs(): Partial<SavedPrefs> {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as Partial<SavedPrefs>) : {};
+  } catch {
+    return {};
+  }
+}
 
 function nowTimeLabel(): string {
   return new Date().toLocaleTimeString('zh-CN', { hour12: false });
@@ -92,20 +88,22 @@ const PHASE_COPY: Record<NicPhase, { title: string; sub: string; busy: boolean }
 };
 
 export default function App() {
-  // Default to Claude Warm Paper Editorial (touch-optimized for high-brightness Windows meeting boards)
-  const [designStyle, setDesignStyle] = useState<DesignStyle>('claude');
-  const [claudeAccent, setClaudeAccent] = useState<ClaudeAccent>('cosmic');
-  const [googleAccent, setGoogleAccent] = useState<GoogleAccent>('google-blue');
-  const [colorMode, setColorMode] = useState<ColorMode>('light');
+  const initial = useMemo(() => loadPrefs(), []);
 
-  const [boardName, setBoardName] = useState('3楼 · 创新大会议室');
+  const [activeView, setActiveView] = useState<'home' | 'settings'>('home');
+  const [designStyle, setDesignStyle] = useState<DesignStyle>(initial.designStyle ?? 'claude');
+  const [claudeAccent, setClaudeAccent] = useState<ClaudeAccent>(initial.claudeAccent ?? 'cosmic');
+  const [googleAccent, setGoogleAccent] = useState<GoogleAccent>(initial.googleAccent ?? 'google-blue');
+  const [colorMode, setColorMode] = useState<ColorMode>(initial.colorMode ?? 'light');
+
+  const [boardName, setBoardName] = useState(initial.boardName ?? '3楼 · 创新大会议室');
   const [collapsedDock, setCollapsedDock] = useState(false);
   const [showSimulator, setShowSimulator] = useState(false);
   const [doNotDisturb, setDoNotDisturb] = useState(false);
-  const [chirpEnabled, setChirpEnabled] = useState(true);
-  const [rssiPreset, setRssiPreset] = useState<RssiPreset>('standard-room');
+  const [chirpEnabled, setChirpEnabled] = useState(initial.chirpEnabled ?? true);
+  const [rssiPreset, setRssiPreset] = useState<RssiPreset>(initial.rssiPreset ?? 'standard-room');
   const [blockedCount, setBlockedCount] = useState(0);
-  const [autoPurgeMins, setAutoPurgeMins] = useState(60);
+  const [autoPurgeMins, setAutoPurgeMins] = useState(initial.autoPurgeMins ?? 60);
 
   const [nicPhase, setNicPhase] = useState<NicPhase>('idle-windows-owned');
   const [activeTransfer, setActiveTransfer] = useState<TransferRequest | null>(null);
@@ -130,6 +128,25 @@ export default function App() {
 
   const activeAccent = designStyle === 'claude' ? claudeAccent : googleAccent;
   const isEditorial = designStyle === 'claude';
+
+  // Persist user preferences automatically
+  useEffect(() => {
+    try {
+      const payload: SavedPrefs = {
+        designStyle,
+        claudeAccent,
+        googleAccent,
+        colorMode,
+        boardName,
+        rssiPreset,
+        autoPurgeMins,
+        chirpEnabled,
+      };
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota errors in restricted webviews.
+    }
+  }, [designStyle, claudeAccent, googleAccent, colorMode, boardName, rssiPreset, autoPurgeMins, chirpEnabled]);
 
   const pushLog = useCallback((level: CoordinatorLog['level'], text: string) => {
     setLogs((prev) => [
@@ -322,6 +339,35 @@ export default function App() {
     enqueueOrRun(req, false);
   };
 
+  const handleBoardNameChange = (name: string) => {
+    setBoardName(name);
+    void invokeDesktop('set_board_name', { name });
+  };
+
+  const handleDoNotDisturbChange = (next: boolean) => {
+    setDoNotDisturb(next);
+    void invokeDesktop('set_dnd', { enabled: next });
+  };
+
+  const handleRssiPresetChange = (key: RssiPreset) => {
+    setRssiPreset(key);
+    void invokeDesktop('set_rssi_preset', { preset: key });
+    pushLog('info', `BLE 距离围栏切换为：${RSSI_THRESHOLDS[key].label}`);
+  };
+
+  const handleResetDefaults = () => {
+    setDesignStyle('claude');
+    setClaudeAccent('cosmic');
+    setGoogleAccent('google-blue');
+    setColorMode('light');
+    handleBoardNameChange('3楼 · 创新大会议室');
+    handleDoNotDisturbChange(false);
+    setChirpEnabled(true);
+    handleRssiPresetChange('standard-room');
+    setAutoPurgeMins(60);
+    pushLog('info', '已恢复默认外观风格与会议室围栏配置。');
+  };
+
   // Simulator helpers
   const simApple = () =>
     receiveIncomingOffer({
@@ -416,355 +462,237 @@ export default function App() {
 
   return (
     <div className="board-page" data-design={designStyle} data-accent={activeAccent} data-mode={colorMode}>
-      {/* Top App Bar */}
-      <div className="topbar-wrap">
-        <header className="topbar">
-          <div className="brand-row">
-            <MeepBadge size={58} editorial={isEditorial} />
-            <div style={{ minWidth: 0 }}>
-              <input
-                className="board-name-input"
-                value={boardName}
-                onChange={(e) => {
-                  setBoardName(e.target.value);
-                  void invokeDesktop('set_board_name', { name: e.target.value });
-                }}
-                aria-label="会议室大屏名称"
-              />
-              <div className="brand-meta">
-                <span className="ui-chip ui-chip-primary">免联网离线直连</span>
-                <span className="ui-chip">Apple AirDrop</span>
-                <span className="ui-chip">小米互传 · MTA v1</span>
-                {runtimeDiag && (
-                  <span className={`ui-chip ${runtimeDiag.engineDetected ? 'ui-chip-primary' : 'ui-chip-warn'}`}>
-                    {runtimeDiag.engineDetected ? '引擎已就绪' : '待安装底层引擎'}
+      {activeView === 'settings' ? (
+        <SettingsView
+          boardName={boardName}
+          onBoardNameChange={handleBoardNameChange}
+          designStyle={designStyle}
+          onDesignStyleChange={setDesignStyle}
+          claudeAccent={claudeAccent}
+          onClaudeAccentChange={setClaudeAccent}
+          googleAccent={googleAccent}
+          onGoogleAccentChange={setGoogleAccent}
+          colorMode={colorMode}
+          onColorModeChange={setColorMode}
+          doNotDisturb={doNotDisturb}
+          onDoNotDisturbChange={handleDoNotDisturbChange}
+          chirpEnabled={chirpEnabled}
+          onChirpEnabledChange={setChirpEnabled}
+          rssiPreset={rssiPreset}
+          onRssiPresetChange={handleRssiPresetChange}
+          blockedCount={blockedCount}
+          autoPurgeMins={autoPurgeMins}
+          onAutoPurgeMinsChange={setAutoPurgeMins}
+          runtimeDiag={runtimeDiag}
+          onResetDefaults={handleResetDefaults}
+          onBack={() => setActiveView('home')}
+        />
+      ) : (
+        <>
+          {/* Ultra-Clean Meeting Board Top App Bar */}
+          <div className="topbar-wrap">
+            <header className="topbar">
+              <div className="brand-row">
+                <MeepBadge size={58} editorial={isEditorial} />
+                <div style={{ minWidth: 0 }}>
+                  <div className="board-title-display">{boardName}</div>
+                  <div className="brand-meta">
+                    <span className="ui-chip ui-chip-primary">免联网离线直连</span>
+                    <span className="ui-chip">Apple AirDrop</span>
+                    <span className="ui-chip">小米互传 · MTA v1</span>
+                    {doNotDisturb && <span className="ui-chip ui-chip-warn">免打扰已开启</span>}
+                  </div>
+                </div>
+              </div>
+
+              <div className="topbar-controls">
+                <button
+                  className="ui-btn ui-btn-surface"
+                  onClick={() => setActiveView('settings')}
+                  title="外观风格、强调色与会议室安全围栏设置"
+                >
+                  <SettingsIcon />
+                  设置
+                </button>
+              </div>
+            </header>
+          </div>
+
+          {/* Focused Full-Width Meeting Workspace */}
+          <div className="board-shell">
+            {/* Single-NIC Live Status Banner */}
+            <section className="status-banner">
+              <div className="status-left">
+                <div className={`status-icon-box ${phaseInfo.busy ? 'busy' : ''}`}>
+                  <RadioIcon size={22} />
+                </div>
+                <div>
+                  <div className="status-title">{phaseInfo.title}</div>
+                  <div className="status-sub">{phaseInfo.sub}</div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                {activeTransfer ? (
+                  <div style={{ textAlign: 'right' }}>
+                    <div style={{ fontSize: 14.5, fontWeight: 700, marginBottom: 6, fontVariantNumeric: 'tabular-nums' }}>
+                      {activeTransfer.peerName} · {transferProgress}%
+                    </div>
+                    <div className="progress-track">
+                      <div className="progress-fill" style={{ width: `${transferProgress}%` }} />
+                    </div>
+                  </div>
+                ) : (
+                  <span className="ui-chip">
+                    <ShieldIcon size={14} />
+                    围栏：{RSSI_THRESHOLDS[rssiPreset].label}
+                    {blockedCount > 0 ? ` · 已拦截 ${blockedCount}` : ''}
                   </span>
                 )}
+                {pendingQueue.length > 0 && (
+                  <span className="ui-chip ui-chip-warn">单卡排队中：{pendingQueue.length} 项</span>
+                )}
               </div>
-            </div>
-          </div>
+            </section>
 
-          <div className="topbar-controls">
-            {/* Design Style Switcher: Claude Editorial vs Google Native */}
-            <div className="style-switch" role="group" aria-label="界面风格">
-              <button
-                className={`style-switch-btn ${designStyle === 'claude' ? 'active' : ''}`}
-                onClick={() => setDesignStyle('claude')}
-              >
-                Claude 暖纸
-              </button>
-              <button
-                className={`style-switch-btn ${designStyle === 'google' ? 'active' : ''}`}
-                onClick={() => setDesignStyle('google')}
-              >
-                Google 原生
-              </button>
-            </div>
-
-            {/* Theme Accent Swatches */}
-            <div className="accent-bar" role="group" aria-label="强调色">
-              {designStyle === 'claude'
-                ? CLAUDE_ACCENTS.map((a) => (
-                    <button
-                      key={a.id}
-                      className={`accent-dot ${claudeAccent === a.id ? 'active' : ''}`}
-                      style={{ backgroundColor: a.hex }}
-                      title={a.label}
-                      aria-label={a.label}
-                      onClick={() => setClaudeAccent(a.id)}
-                    >
-                      {claudeAccent === a.id && <CheckIcon size={12} />}
-                    </button>
-                  ))
-                : GOOGLE_ACCENTS.map((a) => (
-                    <button
-                      key={a.id}
-                      className={`accent-dot ${googleAccent === a.id ? 'active' : ''}`}
-                      style={{ backgroundColor: a.hex }}
-                      title={a.label}
-                      aria-label={a.label}
-                      onClick={() => setGoogleAccent(a.id)}
-                    >
-                      {googleAccent === a.id && <CheckIcon size={12} />}
-                    </button>
-                  ))}
-            </div>
-
-            <button
-              className="icon-btn"
-              onClick={() => setColorMode((m) => (m === 'light' ? 'dark' : 'light'))}
-              title={colorMode === 'light' ? '切换深色外观' : '切换浅色外观'}
-              aria-label="切换浅色或深色外观"
-            >
-              {colorMode === 'light' ? <MoonIcon /> : <SunIcon />}
-            </button>
-          </div>
-        </header>
-      </div>
-
-      {/* Main Content Shell */}
-      <div className="board-shell">
-        {/* Single-NIC Live Status Banner */}
-        <section className="status-banner">
-          <div className="status-left">
-            <div className={`status-icon-box ${phaseInfo.busy ? 'busy' : ''}`}>
-              <RadioIcon size={22} />
-            </div>
-            <div>
-              <div className="status-title">{phaseInfo.title}</div>
-              <div className="status-sub">{phaseInfo.sub}</div>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-            {activeTransfer && (
-              <div style={{ textAlign: 'right' }}>
-                <div style={{ fontSize: 14.5, fontWeight: 700, marginBottom: 6, fontVariantNumeric: 'tabular-nums' }}>
-                  {activeTransfer.peerName} · {transferProgress}%
-                </div>
-                <div className="progress-track">
-                  <div className="progress-fill" style={{ width: `${transferProgress}%` }} />
-                </div>
+            {/* Full-Width Focused Meeting Files Area */}
+            <main className="col-section">
+              <div className="section-header">
+                <h2 className="section-title">本次会议文件（{files.length}）</h2>
+                <button
+                  className="ui-btn ui-btn-danger"
+                  onClick={handlePurgeSession}
+                  disabled={files.length === 0}
+                >
+                  <TrashIcon />
+                  结束会议 · 一键阅后即焚
+                </button>
               </div>
-            )}
-            {pendingQueue.length > 0 && (
-              <span className="ui-chip ui-chip-warn">单卡排队中：{pendingQueue.length} 项</span>
-            )}
-          </div>
-        </section>
 
-        {/* Main 2-Column Workspace */}
-        <main className="board-grid">
-          {/* Left: Meeting Files (0px Unified Hairline Card in Claude / 3px Segmented Stack in Google) */}
-          <section className="col-section">
-            <div className="section-header">
-              <h2 className="section-title">本次会议文件（{files.length}）</h2>
-              <button
-                className="ui-btn ui-btn-danger"
-                onClick={handlePurgeSession}
-                disabled={files.length === 0}
-              >
-                <TrashIcon />
-                结束会议 · 一键阅后即焚
-              </button>
-            </div>
-
-            {files.length === 0 ? (
-              <div className="empty-board">
-                <MeepBadge size={60} editorial={isEditorial} />
-                <h3>无需连 Wi-Fi，手机直接把文件传上大屏</h3>
-                <p>
-                  参会者打开手机蓝牙和 Wi-Fi 开关，无需加入公司网络、无需安装任何 App，直接投送至 <strong>{boardName}</strong>。
-                </p>
-                <div className="guide-pair">
-                  <div className="guide-tile">
-                    <div className="guide-tile-title">苹果 iPhone / iPad / Mac</div>
-                    <div className="guide-tile-body">选中文件 → 点「共享」→「隔空投送」→ 选择本会议室大屏名称</div>
-                  </div>
-                  <div className="guide-tile">
-                    <div className="guide-tile-title">小米 / 红米 / vivo / 荣耀</div>
-                    <div className="guide-tile-body">打开「小米互传 / 互传」→ 选中文件点「发送」→ 选择本会议室大屏</div>
+              {files.length === 0 ? (
+                <div className="empty-board">
+                  <MeepBadge size={66} editorial={isEditorial} />
+                  <h3>无需连 Wi-Fi，手机直接把文件传上大屏</h3>
+                  <p>
+                    参会者打开手机蓝牙和 Wi-Fi 开关，无需加入公司网络、无需安装任何 App，直接投送至 <strong>{boardName}</strong>。
+                  </p>
+                  <div className="guide-pair">
+                    <div className="guide-tile">
+                      <div className="guide-tile-title">苹果 iPhone / iPad / Mac</div>
+                      <div className="guide-tile-body">选中文件 → 点「共享」→「隔空投送」→ 选择本会议室大屏名称</div>
+                    </div>
+                    <div className="guide-tile">
+                      <div className="guide-tile-title">小米 / 红米 / vivo / 荣耀</div>
+                      <div className="guide-tile-body">打开「小米互传 / 互传」→ 选中文件点「发送」→ 选择本会议室大屏</div>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ) : (
-              <div className="file-stack">
-                {files.map((file) => (
-                  <article key={file.id} className="file-row">
-                    <div className="file-left">
-                      <div className={`file-tag ${file.category}`}>
-                        {file.category === 'presentation'
-                          ? 'PPT'
-                          : file.category === 'image'
-                            ? 'IMG'
-                            : file.category === 'video'
-                              ? 'VID'
-                              : 'DOC'}
-                      </div>
-                      <div style={{ minWidth: 0 }}>
-                        <div className="file-name">{file.name}</div>
-                        <div className="file-meta">
-                          {file.senderName} · {file.protocol === 'air-drop' ? 'AirDrop' : '小米 MTA v1'} ·{' '}
-                          {formatBytes(file.sizeBytes)}
+              ) : (
+                <div className="file-stack">
+                  {files.map((file) => (
+                    <article key={file.id} className="file-row">
+                      <div className="file-left">
+                        <div className={`file-tag ${file.category}`}>
+                          {file.category === 'presentation'
+                            ? 'PPT'
+                            : file.category === 'image'
+                              ? 'IMG'
+                              : file.category === 'video'
+                                ? 'VID'
+                                : 'DOC'}
+                        </div>
+                        <div style={{ minWidth: 0 }}>
+                          <div className="file-name">{file.name}</div>
+                          <div className="file-meta">
+                            {file.senderName} · {file.protocol === 'air-drop' ? 'AirDrop' : '小米 MTA v1'} ·{' '}
+                            {formatBytes(file.sizeBytes)}
+                          </div>
                         </div>
                       </div>
+                      <div className="file-actions">
+                        <button className="ui-btn ui-btn-filled" onClick={() => handlePresentFile(file)}>
+                          <PlayIcon />
+                          全屏演示
+                        </button>
+                        <button
+                          className="ui-btn ui-btn-tonal"
+                          onClick={() => handleSendBack(file, file.protocol)}
+                          title="反向离线回传至参会者手机"
+                        >
+                          <SendIcon />
+                          发回手机
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </main>
+
+            {/* Collapsible Simulator Drawer */}
+            {showSimulator && (
+              <section className="sim-drawer">
+                <div className="section-header">
+                  <h2 className="section-title" style={{ fontSize: 17 }}>交互模拟器与单网卡调度日志</h2>
+                  <button className="ui-btn ui-btn-surface ui-btn-compact" onClick={() => setShowSimulator(false)}>
+                    收起模拟面板
+                  </button>
+                </div>
+                <div className="sim-actions-row">
+                  <button className="ui-btn ui-btn-tonal" onClick={simApple}>
+                    模拟 iPhone 传 PPT
+                  </button>
+                  <button className="ui-btn ui-btn-tonal" onClick={simXiaomi}>
+                    模拟小米传 PDF/图
+                  </button>
+                  <button className="ui-btn ui-btn-surface" onClick={simDualConflict}>
+                    模拟双机并发让权
+                  </button>
+                  <button className="ui-btn ui-btn-danger" onClick={simNeighborSpam}>
+                    模拟隔壁误发 (-79dBm)
+                  </button>
+                </div>
+                <div className="log-box" aria-live="polite">
+                  {logs.map((entry) => (
+                    <div key={entry.id} className={`log-row ${entry.level}`}>
+                      [{entry.time}] {entry.text}
                     </div>
-                    <div className="file-actions">
-                      <button className="ui-btn ui-btn-filled" onClick={() => handlePresentFile(file)}>
-                        <PlayIcon />
-                        全屏演示
-                      </button>
-                      <button
-                        className="ui-btn ui-btn-tonal"
-                        onClick={() => handleSendBack(file, file.protocol)}
-                        title="反向离线回传至参会者手机"
-                      >
-                        <SendIcon />
-                        发回手机
-                      </button>
-                    </div>
-                  </article>
-                ))}
-              </div>
+                  ))}
+                </div>
+              </section>
             )}
-          </section>
 
-          {/* Right: Guardrails & Touch Controls */}
-          <aside className="col-section">
-            <div className="section-header">
-              <h2 className="section-title">会议室安全与围栏</h2>
-              <span className="ui-chip">已拦截隔壁：{blockedCount} 次</span>
-            </div>
-
-            <div className="panel-card">
-              <div className="setting-row">
-                <div>
-                  <div className="setting-label">会议免打扰</div>
-                  <div className="setting-desc">开启后静默暂停接收所有外部来件</div>
-                </div>
+            {/* Ergonomic Bottom Touch Dock (Standing Presenter Easy Reach Zone) */}
+            <footer className="bottom-dock">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                 <button
-                  role="switch"
-                  aria-checked={doNotDisturb}
-                  className={`ui-switch ${doNotDisturb ? 'on' : ''}`}
-                  onClick={() =>
-                    setDoNotDisturb((v) => {
-                      const next = !v;
-                      void invokeDesktop('set_dnd', { enabled: next });
-                      return next;
-                    })
-                  }
+                  className={`ui-btn ${showSimulator ? 'ui-btn-tonal' : 'ui-btn-surface'}`}
+                  onClick={() => setShowSimulator((v) => !v)}
                 >
-                  <span className="ui-switch-thumb">{doNotDisturb && !isEditorial && <CheckIcon size={12} />}</span>
+                  <FlaskIcon />
+                  {showSimulator ? '隐藏演示模拟器与日志' : '展开演示模拟器与日志'}
+                </button>
+                <span style={{ fontSize: 13.5, color: 'var(--ui-supporting)' }}>
+                  无人操作 {autoPurgeMins} 分钟自动清理 · Windows 触控大屏模式
+                </span>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <button className="ui-btn ui-btn-surface" onClick={() => setActiveView('settings')}>
+                  <SettingsIcon />
+                  外观与安全设置
+                </button>
+                <button className="ui-btn ui-btn-tonal" onClick={() => setCollapsedDock(true)}>
+                  <CollapseIcon />
+                  收起为角落悬浮窗
                 </button>
               </div>
-
-              <div className="setting-row">
-                <div>
-                  <div className="setting-label">收件提示音</div>
-                  <div className="setting-desc">文件落地完成后播放轻柔提示音</div>
-                </div>
-                <button
-                  role="switch"
-                  aria-checked={chirpEnabled}
-                  className={`ui-switch ${chirpEnabled ? 'on' : ''}`}
-                  onClick={() => setChirpEnabled((v) => !v)}
-                >
-                  <span className="ui-switch-thumb">{chirpEnabled && !isEditorial && <CheckIcon size={12} />}</span>
-                </button>
-              </div>
-
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                  <span className="setting-label">BLE 距离围栏</span>
-                  <span style={{ fontSize: 13.5, color: 'var(--ui-supporting)' }}>
-                    {RSSI_THRESHOLDS[rssiPreset].desc}
-                  </span>
-                </div>
-                <div className="seg-control" role="radiogroup" aria-label="BLE 距离围栏">
-                  {(Object.keys(RSSI_THRESHOLDS) as RssiPreset[]).map((key) => {
-                    const active = rssiPreset === key;
-                    return (
-                      <button
-                        key={key}
-                        role="radio"
-                        aria-checked={active}
-                        className={`seg-btn ${active ? 'active' : ''}`}
-                        onClick={() => {
-                          setRssiPreset(key);
-                          void invokeDesktop('set_rssi_preset', { preset: key });
-                          pushLog('info', `BLE 距离围栏切换为：${RSSI_THRESHOLDS[key].label}`);
-                        }}
-                      >
-                        {active && !isEditorial && <CheckIcon size={12} />}
-                        {RSSI_SHORT_LABEL[key]}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="setting-row">
-                <div>
-                  <div className="setting-label">无人操作自动清空</div>
-                  <div className="setting-desc">防止下一场会议看到上一场临时资料</div>
-                </div>
-                <div className="seg-control seg-control-3" role="radiogroup" aria-label="无人操作自动清空时长">
-                  {[30, 60, 120].map((mins) => {
-                    const active = autoPurgeMins === mins;
-                    return (
-                      <button
-                        key={mins}
-                        role="radio"
-                        aria-checked={active}
-                        className={`seg-btn ${active ? 'active' : ''}`}
-                        onClick={() => setAutoPurgeMins(mins)}
-                      >
-                        {mins}分
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          </aside>
-        </main>
-
-        {/* Collapsible Simulator Drawer (Hidden by default so real meeting rooms stay clutter-free & 1-screen fit) */}
-        {showSimulator && (
-          <section className="sim-drawer">
-            <div className="section-header">
-              <h2 className="section-title" style={{ fontSize: 17 }}>交互模拟器与单网卡调度日志</h2>
-              <button className="ui-btn ui-btn-surface ui-btn-compact" onClick={() => setShowSimulator(false)}>
-                收起模拟面板
-              </button>
-            </div>
-            <div className="sim-actions-row">
-              <button className="ui-btn ui-btn-tonal" onClick={simApple}>
-                模拟 iPhone 传 PPT
-              </button>
-              <button className="ui-btn ui-btn-tonal" onClick={simXiaomi}>
-                模拟小米传 PDF/图
-              </button>
-              <button className="ui-btn ui-btn-surface" onClick={simDualConflict}>
-                模拟双机并发让权
-              </button>
-              <button className="ui-btn ui-btn-danger" onClick={simNeighborSpam}>
-                模拟隔壁误发 (-79dBm)
-              </button>
-            </div>
-            <div className="log-box" aria-live="polite">
-              {logs.map((entry) => (
-                <div key={entry.id} className={`log-row ${entry.level}`}>
-                  [{entry.time}] {entry.text}
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* Ergonomic Bottom Touch Dock (Standing Presenter Easy Reach Zone on 75-98" Boards) */}
-        <footer className="bottom-dock">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <button
-              className={`ui-btn ${showSimulator ? 'ui-btn-tonal' : 'ui-btn-surface'}`}
-              onClick={() => setShowSimulator((v) => !v)}
-            >
-              <FlaskIcon />
-              {showSimulator ? '隐藏演示模拟器与日志' : '展开演示模拟器与日志'}
-            </button>
-            <span style={{ fontSize: 13.5, color: 'var(--ui-supporting)' }}>
-              已适配 Windows 触控大屏（≥ 52px 触控热区 · 零滚屏防误触）
-            </span>
+            </footer>
           </div>
+        </>
+      )}
 
-          <button className="ui-btn ui-btn-tonal" onClick={() => setCollapsedDock(true)}>
-            <CollapseIcon />
-            收起为角落悬浮窗
-          </button>
-        </footer>
-      </div>
-
-      {/* Safe Approval Dialog (Zero Blur, Huge 60px Touch Buttons) */}
+      {/* Safe Approval Dialog (Works seamlessly from any view) */}
       {currentApproval && (
         <div className="scrim" role="dialog" aria-modal="true">
           <div className="dialog-card">
