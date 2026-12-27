@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -36,6 +36,8 @@ const INK_COLORS = [
 ];
 
 const TIMER_PRESETS = [5, 15, 30];
+const MAX_CANVAS_DPR = 1.5; // Caps 4K HiDPI GPU fill-rate while remaining razor sharp
+const MIN_POINT_DIST_SQ = 4; // >= 2px movement threshold to avoid bloated 240Hz IR touch point arrays
 
 function formatTimer(secs: number): string {
   const safe = Math.max(0, secs);
@@ -67,15 +69,24 @@ export const PresenterStage: React.FC<PresenterStageProps> = ({
   const stageBoxRef = useRef<HTMLDivElement | null>(null);
   const drawingRef = useRef(false);
   const activeStrokeRef = useRef<Stroke | null>(null);
+  const cachedRectRef = useRef<{ left: number; top: number; width: number; height: number } | null>(null);
+  const lastPxRef = useRef<{ x: number; y: number } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   const currentIdx = files.findIndex((f) => f.id === file.id);
   const hasPrev = currentIdx > 0;
   const hasNext = currentIdx >= 0 && currentIdx < files.length - 1;
 
-  // Clear ink strokes when switching slide/file
+  // Clear ink strokes & pending toast timers when switching file or unmounting
   useEffect(() => {
     setStrokes([]);
     setSavedBanner(null);
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+    };
   }, [file.id]);
 
   // Countdown tick
@@ -93,13 +104,13 @@ export const PresenterStage: React.FC<PresenterStageProps> = ({
     return () => window.clearInterval(id);
   }, [timerRunning]);
 
-  // Keep canvas pixel resolution sharp and re-render strokes
-  const redrawCanvas = (allStrokes: Stroke[]) => {
+  // Full redraw is invoked ONLY on mount, resize, undo, clear, or slide change — never during pointermove.
+  const redrawCanvas = useCallback((allStrokes: Stroke[]) => {
     const canvas = canvasRef.current;
     const box = stageBoxRef.current;
     if (!canvas || !box) return;
     const rect = box.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(window.devicePixelRatio || 1, MAX_CANVAS_DPR);
     const targetW = Math.max(1, Math.round(rect.width * dpr));
     const targetH = Math.max(1, Math.round(rect.height * dpr));
     if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -124,43 +135,94 @@ export const PresenterStage: React.FC<PresenterStageProps> = ({
       }
       ctx.stroke();
     }
-  };
+  }, []);
 
   useEffect(() => {
     redrawCanvas(strokes);
-    const onResize = () => redrawCanvas(strokes);
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, [strokes, file.id]);
-
-  const getNormPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    return {
-      x: Math.min(1, Math.max(0, (e.clientX - rect.left) / Math.max(1, rect.width))),
-      y: Math.min(1, Math.max(0, (e.clientY - rect.top) / Math.max(1, rect.height))),
+    let rafId: number | null = null;
+    const onResize = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        redrawCanvas(strokes);
+      });
     };
-  };
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, [strokes, file.id, redrawCanvas]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!annotateOn) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    const canvas = e.currentTarget;
+    canvas.setPointerCapture(e.pointerId);
+    const rect = canvas.getBoundingClientRect();
+    cachedRectRef.current = {
+      left: rect.left,
+      top: rect.top,
+      width: Math.max(1, rect.width),
+      height: Math.max(1, rect.height),
+    };
+    const px = Math.min(rect.width, Math.max(0, e.clientX - rect.left));
+    const py = Math.min(rect.height, Math.max(0, e.clientY - rect.top));
+    lastPxRef.current = { x: px, y: py };
+
+    const norm = { x: px / cachedRectRef.current.width, y: py / cachedRectRef.current.height };
     drawingRef.current = true;
-    const pt = getNormPoint(e);
-    activeStrokeRef.current = { color: inkColor, width: 4.5, points: [pt, pt] };
-    redrawCanvas([...strokes, activeStrokeRef.current]);
+    activeStrokeRef.current = { color: inkColor, width: 4.5, points: [norm] };
+
+    // Paint initial dot directly in O(1)
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const dpr = Math.min(window.devicePixelRatio || 1, MAX_CANVAS_DPR);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = inkColor;
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(px + 0.1, py + 0.1);
+      ctx.stroke();
+    }
   };
 
+  // O(1) incremental segment draw: zero full-canvas clears, zero getBoundingClientRect() reflows.
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!annotateOn || !drawingRef.current || !activeStrokeRef.current) return;
-    activeStrokeRef.current.points.push(getNormPoint(e));
-    redrawCanvas([...strokes, activeStrokeRef.current]);
+    if (!annotateOn || !drawingRef.current || !activeStrokeRef.current || !cachedRectRef.current || !lastPxRef.current) {
+      return;
+    }
+    const rect = cachedRectRef.current;
+    const px = Math.min(rect.width, Math.max(0, e.clientX - rect.left));
+    const py = Math.min(rect.height, Math.max(0, e.clientY - rect.top));
+    const dx = px - lastPxRef.current.x;
+    const dy = py - lastPxRef.current.y;
+    if (dx * dx + dy * dy < MIN_POINT_DIST_SQ) return;
+
+    const ctx = canvasRef.current?.getContext('2d');
+    if (ctx) {
+      ctx.beginPath();
+      ctx.moveTo(lastPxRef.current.x, lastPxRef.current.y);
+      ctx.lineTo(px, py);
+      ctx.stroke();
+    }
+
+    lastPxRef.current = { x: px, y: py };
+    activeStrokeRef.current.points.push({ x: px / rect.width, y: py / rect.height });
   };
 
   const handlePointerUp = () => {
     if (!drawingRef.current || !activeStrokeRef.current) return;
     drawingRef.current = false;
+    cachedRectRef.current = null;
+    lastPxRef.current = null;
     const finished = activeStrokeRef.current;
     activeStrokeRef.current = null;
+    if (finished.points.length === 1) {
+      finished.points.push({ ...finished.points[0] });
+    }
     setStrokes((prev) => [...prev, finished]);
   };
 
@@ -180,7 +242,6 @@ export const PresenterStage: React.FC<PresenterStageProps> = ({
     if (!ctx) return;
 
     const finalize = () => {
-      // Draw user annotations over composed slide
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       for (const s of strokes) {
@@ -213,10 +274,15 @@ export const PresenterStage: React.FC<PresenterStageProps> = ({
         receivedAtMs: Date.now(),
         previewUrl: dataUrl,
       });
+
       setSavedBanner(`已保存「${snapName}」至会议文件栏，散会可直接离线发回手机`);
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = window.setTimeout(() => {
+        setSavedBanner(null);
+        toastTimerRef.current = null;
+      }, 4500);
     };
 
-    // Paint clean warm paper base
     ctx.fillStyle = '#FAF9F5';
     ctx.fillRect(0, 0, outW, outH);
 
@@ -234,7 +300,6 @@ export const PresenterStage: React.FC<PresenterStageProps> = ({
       return;
     }
 
-    // Compose editorial slide / memo preview into PNG
     ctx.strokeStyle = '#E3DDD1';
     ctx.lineWidth = 2;
     ctx.strokeRect(40, 40, outW - 80, outH - 80);
@@ -275,7 +340,6 @@ export const PresenterStage: React.FC<PresenterStageProps> = ({
 
   return (
     <div className="stage-overlay" role="dialog" aria-modal="true" aria-label={`全屏演示：${file.name}`}>
-      {/* Top Presenter Bar */}
       <header className="stage-topbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
           <span className="ui-chip ui-chip-primary">
@@ -290,7 +354,6 @@ export const PresenterStage: React.FC<PresenterStageProps> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          {/* Presentation Countdown Timer */}
           <div className="stage-timer-pill">
             <button
               className={`stage-timer-main ${timerLow ? 'warn' : ''}`}
@@ -326,11 +389,10 @@ export const PresenterStage: React.FC<PresenterStageProps> = ({
         </div>
       </header>
 
-      {/* Main Interactive Slide / Image / Memo Stage + Annotation Canvas */}
       <div className="stage-body">
         <div className="stage-canvas-box" ref={stageBoxRef}>
           {file.previewUrl ? (
-            <img src={file.previewUrl} alt={file.name} className="stage-image" draggable={false} />
+            <img src={file.previewUrl} alt={file.name} className="stage-image" draggable={false} decoding="async" />
           ) : file.textContent ? (
             <div className="stage-note-sheet">
               <div className="stage-note-kicker">会议室离线纪要 · {boardName}</div>
@@ -354,7 +416,6 @@ export const PresenterStage: React.FC<PresenterStageProps> = ({
             </div>
           )}
 
-          {/* Pointer/Touch Drawing Layer */}
           <canvas
             ref={canvasRef}
             className={`stage-ink-canvas ${annotateOn ? 'active' : ''}`}
@@ -368,7 +429,6 @@ export const PresenterStage: React.FC<PresenterStageProps> = ({
         {savedBanner && <div className="stage-toast">{savedBanner}</div>}
       </div>
 
-      {/* Bottom Ergonomic Touch Presenter Dock */}
       <footer className="stage-dock">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <button

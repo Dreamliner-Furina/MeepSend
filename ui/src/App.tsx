@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CrossRelayDialog } from './components/CrossRelayDialog';
-import { GuestGuideDialog } from './components/GuestGuideDialog';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CloseIcon,
   CollapseIcon,
@@ -18,16 +16,29 @@ import {
   TrashIcon,
   UploadIcon,
 } from './components/MeepMark';
-import { PresenterStage } from './components/PresenterStage';
-import { QuickNoteDialog } from './components/QuickNoteDialog';
-import {
+import type {
   ClaudeAccent,
   ColorMode,
   DesignStyle,
   GoogleAccent,
   RuntimeDiagnostics,
-  SettingsView,
 } from './components/SettingsView';
+
+const SettingsView = lazy(() =>
+  import('./components/SettingsView').then((m) => ({ default: m.SettingsView })),
+);
+const PresenterStage = lazy(() =>
+  import('./components/PresenterStage').then((m) => ({ default: m.PresenterStage })),
+);
+const CrossRelayDialog = lazy(() =>
+  import('./components/CrossRelayDialog').then((m) => ({ default: m.CrossRelayDialog })),
+);
+const QuickNoteDialog = lazy(() =>
+  import('./components/QuickNoteDialog').then((m) => ({ default: m.QuickNoteDialog })),
+);
+const GuestGuideDialog = lazy(() =>
+  import('./components/GuestGuideDialog').then((m) => ({ default: m.GuestGuideDialog })),
+);
 import { invokeDesktop, isTauriRuntime } from './lib/bridge';
 import { playMeepChirp } from './lib/chirp';
 import {
@@ -67,6 +78,12 @@ function loadPrefs(): Partial<SavedPrefs> {
     return raw ? (JSON.parse(raw) as Partial<SavedPrefs>) : {};
   } catch {
     return {};
+  }
+}
+
+function revokeBlobUrl(url?: string) {
+  if (url && url.startsWith('blob:')) {
+    URL.revokeObjectURL(url);
   }
 }
 
@@ -150,31 +167,51 @@ export default function App() {
   const phaseRef = useRef<NicPhase>('idle-windows-owned');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const dragCounterRef = useRef(0);
+  const blobUrlsRef = useRef<Set<string>>(new Set());
+  const timersRef = useRef<Set<number>>(new Set());
   const startExecutionRef = useRef<(req: TransferRequest, autoPresent: boolean) => void>(() => {});
 
   const activeAccent = designStyle === 'claude' ? claudeAccent : googleAccent;
   const isEditorial = designStyle === 'claude';
 
-  // Persist user preferences automatically
+  // Clean up any leaked timers and blob object URLs on unmount
   useEffect(() => {
-    try {
-      const payload: SavedPrefs = {
-        designStyle,
-        claudeAccent,
-        googleAccent,
-        colorMode,
-        boardName,
-        rssiPreset,
-        autoPurgeMins,
-        idleKeepaliveSecs,
-        chirpEnabled,
-        autoPresentOnApprove,
-        launchMinimizedOnBoot,
-      };
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-    } catch {
-      // Ignore storage quota errors in restricted webviews.
-    }
+    const timers = timersRef.current;
+    const blobs = blobUrlsRef.current;
+    return () => {
+      timers.forEach((id) => {
+        window.clearInterval(id);
+        window.clearTimeout(id);
+      });
+      timers.clear();
+      blobs.forEach((url) => revokeBlobUrl(url));
+      blobs.clear();
+    };
+  }, []);
+
+  // Debounced preference persistence (avoids synchronous storage writes on every keystroke)
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      try {
+        const payload: SavedPrefs = {
+          designStyle,
+          claudeAccent,
+          googleAccent,
+          colorMode,
+          boardName,
+          rssiPreset,
+          autoPurgeMins,
+          idleKeepaliveSecs,
+          chirpEnabled,
+          autoPresentOnApprove,
+          launchMinimizedOnBoot,
+        };
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      } catch {
+        // Ignore storage quota errors in restricted webviews.
+      }
+    }, 280);
+    return () => window.clearTimeout(id);
   }, [
     designStyle,
     claudeAccent,
@@ -243,6 +280,7 @@ export default function App() {
           pct += 22;
           if (pct >= 100) {
             window.clearInterval(timer);
+            timersRef.current.delete(timer);
             setTransferProgress(100);
 
             if (req.direction === 'inbound') {
@@ -275,10 +313,12 @@ export default function App() {
               } else {
                 updatePhase('releasing-to-windows');
                 pushLog('info', `发送 transfer-done（保活 ${idleKeepaliveSecs}s），正在归还无线网卡给 Windows...`);
-                window.setTimeout(() => {
+                const relTimer = window.setTimeout(() => {
+                  timersRef.current.delete(relTimer);
                   pushLog('success', '网卡已归还 Windows（radio=off），解除 MTA v1 让权');
                   runNextFromQueue();
                 }, 850);
+                timersRef.current.add(relTimer);
               }
             } else {
               runNextFromQueue();
@@ -287,12 +327,17 @@ export default function App() {
             setTransferProgress(pct);
           }
         }, 300);
+        timersRef.current.add(timer);
       };
 
       if (req.protocol === 'air-drop' && phaseRef.current !== 'active-air-drop') {
         updatePhase('acquiring-air-drop');
         pushLog('info', '已通知 nekodrop-mtav1 radio_yield=true，唤醒 NekoDropService 接管网卡...');
-        window.setTimeout(beginTransferPhase, 800);
+        const acqTimer = window.setTimeout(() => {
+          timersRef.current.delete(acqTimer);
+          beginTransferPhase();
+        }, 800);
+        timersRef.current.add(acqTimer);
       } else {
         beginTransferPhase();
       }
@@ -352,6 +397,12 @@ export default function App() {
 
   const handlePurgeSession = () => {
     const count = files.length;
+    files.forEach((f) => {
+      if (f.previewUrl && f.previewUrl.startsWith('blob:')) {
+        revokeBlobUrl(f.previewUrl);
+        blobUrlsRef.current.delete(f.previewUrl);
+      }
+    });
     setPresentingFileId(null);
     setRelayTargetFile(null);
     setFiles([]);
@@ -361,7 +412,14 @@ export default function App() {
   };
 
   const handleRemoveSingleFile = (fileId: string) => {
-    setFiles((prev) => prev.filter((f) => f.id !== fileId));
+    setFiles((prev) => {
+      const target = prev.find((f) => f.id === fileId);
+      if (target?.previewUrl && target.previewUrl.startsWith('blob:')) {
+        revokeBlobUrl(target.previewUrl);
+        blobUrlsRef.current.delete(target.previewUrl);
+      }
+      return prev.filter((f) => f.id !== fileId);
+    });
     if (presentingFileId === fileId) setPresentingFileId(null);
     pushLog('info', '已从本次会议文件栏移除 1 项临时文件。');
   };
@@ -437,6 +495,7 @@ export default function App() {
 
           if (cat === 'image') {
             previewUrl = URL.createObjectURL(f);
+            blobUrlsRef.current.add(previewUrl);
           } else if (cat === 'note' && f.size < 256_000) {
             try {
               textContent = await f.text();
@@ -713,36 +772,38 @@ export default function App() {
       />
 
       {activeView === 'settings' ? (
-        <SettingsView
-          boardName={boardName}
-          onBoardNameChange={handleBoardNameChange}
-          designStyle={designStyle}
-          onDesignStyleChange={setDesignStyle}
-          claudeAccent={claudeAccent}
-          onClaudeAccentChange={setClaudeAccent}
-          googleAccent={googleAccent}
-          onGoogleAccentChange={setGoogleAccent}
-          colorMode={colorMode}
-          onColorModeChange={setColorMode}
-          doNotDisturb={doNotDisturb}
-          onDoNotDisturbChange={handleDoNotDisturbChange}
-          chirpEnabled={chirpEnabled}
-          onChirpEnabledChange={setChirpEnabled}
-          autoPresentOnApprove={autoPresentOnApprove}
-          onAutoPresentOnApproveChange={setAutoPresentOnApprove}
-          launchMinimizedOnBoot={launchMinimizedOnBoot}
-          onLaunchMinimizedOnBootChange={setLaunchMinimizedOnBoot}
-          rssiPreset={rssiPreset}
-          onRssiPresetChange={handleRssiPresetChange}
-          blockedCount={blockedCount}
-          autoPurgeMins={autoPurgeMins}
-          onAutoPurgeMinsChange={setAutoPurgeMins}
-          idleKeepaliveSecs={idleKeepaliveSecs}
-          onIdleKeepaliveSecsChange={handleIdleKeepaliveChange}
-          runtimeDiag={runtimeDiag}
-          onResetDefaults={handleResetDefaults}
-          onBack={() => setActiveView('home')}
-        />
+        <Suspense fallback={null}>
+          <SettingsView
+            boardName={boardName}
+            onBoardNameChange={handleBoardNameChange}
+            designStyle={designStyle}
+            onDesignStyleChange={setDesignStyle}
+            claudeAccent={claudeAccent}
+            onClaudeAccentChange={setClaudeAccent}
+            googleAccent={googleAccent}
+            onGoogleAccentChange={setGoogleAccent}
+            colorMode={colorMode}
+            onColorModeChange={setColorMode}
+            doNotDisturb={doNotDisturb}
+            onDoNotDisturbChange={handleDoNotDisturbChange}
+            chirpEnabled={chirpEnabled}
+            onChirpEnabledChange={setChirpEnabled}
+            autoPresentOnApprove={autoPresentOnApprove}
+            onAutoPresentOnApproveChange={setAutoPresentOnApprove}
+            launchMinimizedOnBoot={launchMinimizedOnBoot}
+            onLaunchMinimizedOnBootChange={setLaunchMinimizedOnBoot}
+            rssiPreset={rssiPreset}
+            onRssiPresetChange={handleRssiPresetChange}
+            blockedCount={blockedCount}
+            autoPurgeMins={autoPurgeMins}
+            onAutoPurgeMinsChange={setAutoPurgeMins}
+            idleKeepaliveSecs={idleKeepaliveSecs}
+            onIdleKeepaliveSecsChange={handleIdleKeepaliveChange}
+            runtimeDiag={runtimeDiag}
+            onResetDefaults={handleResetDefaults}
+            onBack={() => setActiveView('home')}
+          />
+        </Suspense>
       ) : (
         <>
           {/* Ultra-Clean Meeting Board Top App Bar */}
@@ -1013,10 +1074,6 @@ export default function App() {
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <button className="ui-btn ui-btn-surface" onClick={() => setActiveView('settings')}>
-                  <SettingsIcon />
-                  外观与安全设置
-                </button>
                 <button className="ui-btn ui-btn-tonal" onClick={() => setCollapsedDock(true)}>
                   <CollapseIcon />
                   收起为角落悬浮窗
@@ -1077,53 +1134,52 @@ export default function App() {
         </div>
       )}
 
-      {/* 6-Meter Readable Guest Onboarding Guide */}
-      {showGuestGuide && (
-        <GuestGuideDialog
-          boardName={boardName}
-          editorial={isEditorial}
-          rssiPreset={rssiPreset}
-          doNotDisturb={doNotDisturb}
-          onDisableDnd={() => handleDoNotDisturbChange(false)}
-          onClose={() => setShowGuestGuide(false)}
-        />
-      )}
+      {/* Lazy-loaded Secondary Overlays (Zero cold-start overhead when idle) */}
+      <Suspense fallback={null}>
+        {showGuestGuide && (
+          <GuestGuideDialog
+            boardName={boardName}
+            editorial={isEditorial}
+            rssiPreset={rssiPreset}
+            doNotDisturb={doNotDisturb}
+            onDisableDnd={() => handleDoNotDisturbChange(false)}
+            onClose={() => setShowGuestGuide(false)}
+          />
+        )}
 
-      {/* Offline Quick Meeting Memo Composer */}
-      {showQuickNote && (
-        <QuickNoteDialog
-          boardName={boardName}
-          onClose={() => setShowQuickNote(false)}
-          onSaveNote={handleSaveQuickNote}
-        />
-      )}
+        {showQuickNote && (
+          <QuickNoteDialog
+            boardName={boardName}
+            onClose={() => setShowQuickNote(false)}
+            onSaveNote={handleSaveQuickNote}
+          />
+        )}
 
-      {/* Cross-Ecosystem Relay & Batch Packager */}
-      {relayTargetFile && (
-        <CrossRelayDialog
-          initialFile={relayTargetFile}
-          allFiles={sortedFiles}
-          onClose={() => setRelayTargetFile(null)}
-          onConfirmRelay={handleConfirmRelay}
-        />
-      )}
+        {relayTargetFile && (
+          <CrossRelayDialog
+            initialFile={relayTargetFile}
+            allFiles={sortedFiles}
+            onClose={() => setRelayTargetFile(null)}
+            onConfirmRelay={handleConfirmRelay}
+          />
+        )}
 
-      {/* Enhanced Fullscreen Presenter Stage with Touch Annotation & Timer */}
-      {presentingFile && (
-        <PresenterStage
-          file={presentingFile}
-          files={sortedFiles}
-          boardName={boardName}
-          onSelectFile={(nextFile) => setPresentingFileId(nextFile.id)}
-          onOpenNative={handleOpenNative}
-          onSaveSnapshot={handleSaveAnnotatedSnapshot}
-          onOpenRelay={(f) => {
-            setPresentingFileId(null);
-            setRelayTargetFile(f);
-          }}
-          onClose={() => setPresentingFileId(null)}
-        />
-      )}
+        {presentingFile && (
+          <PresenterStage
+            file={presentingFile}
+            files={sortedFiles}
+            boardName={boardName}
+            onSelectFile={(nextFile) => setPresentingFileId(nextFile.id)}
+            onOpenNative={handleOpenNative}
+            onSaveSnapshot={handleSaveAnnotatedSnapshot}
+            onOpenRelay={(f) => {
+              setPresentingFileId(null);
+              setRelayTargetFile(f);
+            }}
+            onClose={() => setPresentingFileId(null)}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

@@ -8,4 +8,13 @@ export default defineConfig({
     port: 1420,
     strictPort: true,
   },
+  esbuild: {
+    drop: ['console', 'debugger'],
+  },
+  build: {
+    target: 'es2022',
+    sourcemap: false,
+    cssMinify: true,
+    reportCompressedSize: true,
+  },
 });

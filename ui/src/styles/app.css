@@ -275,13 +275,15 @@ body,
   font-family: var(--ui-font-body);
   display: flex;
   flex-direction: column;
-  transition: background-color 0.2s ease, color 0.2s ease;
 }
 
-/* Subtle quiet editorial topographic texture option (pure CSS SVG pattern, zero perf cost) */
-.board-page[data-design='claude'] {
-  background-image: radial-gradient(color-mix(in srgb, var(--ui-outline) 14%, transparent) 1px, transparent 1px);
-  background-size: 28px 28px;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }
 
 /* ==================== TOP APP BAR ==================== */
@@ -537,6 +539,7 @@ body,
   display: flex;
   flex-direction: column;
   gap: 18px;
+  contain: layout style;
 }
 
 /* ==================== FILE LIST: CLAUDE 0px HAIRLINE STACK vs GOOGLE 3px SEGMENT STACK ==================== */
@@ -562,6 +565,7 @@ body,
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  contain: layout style;
 }
 
 [data-design='claude'] .file-row:last-child {
@@ -581,6 +585,7 @@ body,
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  contain: layout style;
 }
 
 [data-design='google'] .file-row:first-child {
