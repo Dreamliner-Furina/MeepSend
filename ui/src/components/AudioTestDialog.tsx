@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 import React, { useEffect, useRef, useState } from 'react';
 import { CloseIcon, LoopIcon, MusicIcon, PauseIcon, PlayIcon, UploadIcon, VolumeIcon } from './MeepMark';
+import { SlidingNumber } from './MotionPrimitives';
 import { formatBytes } from '../lib/types';
 
 interface AudioTestDialogProps {
@@ -341,7 +342,9 @@ export const AudioTestDialog: React.FC<AudioTestDialogProps> = ({ onClose }) => 
               <VolumeIcon size={19} />
               <span className="setting-label">测试输出音量</span>
             </div>
-            <span className="audio-volume-readout">{volumePct}%</span>
+            <span className="audio-volume-readout">
+              <SlidingNumber value={volumePct} suffix="%" />
+            </span>
           </div>
 
           <input

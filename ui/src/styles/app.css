@@ -1853,6 +1853,195 @@ body,
   cursor: pointer;
 }
 
+/* ==================== CRAFT MICRO-INTERACTIONS (REACT BITS / ACETERNITY / MOTION PRIMITIVES / CULT UI / ANIMATE UI) ==================== */
+
+/* Cult UI Texture Card: subtle top bevel inner rim for warm paper / M3 tactile depth (zero blur) */
+.texture-rim {
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #ffffff 65%, transparent);
+}
+
+[data-mode='dark'] .texture-rim {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* React Bits Spotlight Card: GPU radial pointer follow (only illuminates on hover, zero idle cost) */
+.spotlight-surface {
+  position: relative;
+  --spot-x: 50%;
+  --spot-y: 50%;
+}
+
+.spotlight-surface::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    420px circle at var(--spot-x) var(--spot-y),
+    color-mix(in srgb, var(--ui-primary) 9%, transparent),
+    transparent 65%
+  );
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+
+.spotlight-surface:hover::before {
+  opacity: 1;
+}
+
+/* Aceternity UI Moving Border / Live Transfer Luminous Perimeter (only active during live NIC transfer) */
+@keyframes movingBorderSweep {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.moving-glow-active {
+  border-color: transparent !important;
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in srgb, var(--ui-primary) 62%, transparent),
+    0 0 0 3px color-mix(in srgb, var(--ui-primary) 16%, transparent);
+}
+
+.moving-glow-active::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    var(--ui-primary) 48%,
+    color-mix(in srgb, var(--ui-warn-fg) 80%, var(--ui-primary)) 55%,
+    transparent 82%
+  );
+  background-size: 220% 220%;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  animation: movingBorderSweep 2.2s linear infinite;
+}
+
+/* React Bits Shiny Badge: quiet periodic sheen over offline direct chip */
+@keyframes chipSheen {
+  0%,
+  72% {
+    transform: translateX(-140%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(260%) skewX(-18deg);
+  }
+}
+
+.shiny-chip {
+  position: relative;
+  overflow: hidden;
+}
+
+.shiny-chip::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 44%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.42), transparent);
+  pointer-events: none;
+  animation: chipSheen 5.5s ease-in-out infinite;
+}
+
+[data-mode='dark'] .shiny-chip::after {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.16), transparent);
+}
+
+/* Motion Primitives Sliding Number: vertical GPU digit odometer */
+.sliding-number {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1.35;
+  vertical-align: baseline;
+  font-variant-numeric: tabular-nums;
+}
+
+.sliding-digit-window {
+  display: inline-block;
+  height: 1.35em;
+  line-height: 1.35em;
+  overflow: hidden;
+  user-select: none;
+}
+
+.sliding-digit-reel {
+  display: flex;
+  flex-direction: column;
+  height: 1000%;
+  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.sliding-digit-reel > span {
+  height: 10%;
+  line-height: 1.35em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Animate UI Modal Entrance & Pin/Copy Pop Choreography */
+@keyframes modalPopIn {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.dialog-card {
+  animation: modalPopIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes copySnap {
+  0% {
+    transform: scale(0.94);
+  }
+  50% {
+    transform: scale(1.04);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.copy-morph-btn.copied {
+  animation: copySnap 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pin-btn.active svg {
+  transform: rotate(-18deg) scale(1.08);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Cult UI Dynamic Island Enhanced Corner Capsule */
+.corner-dock-shell {
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease;
+}
+
+.corner-dock-shell.dock-live {
+  border-color: var(--ui-primary);
+}
+
 /* ==================== COLLAPSIBLE SIMULATOR BAR (CLEAN MEETING MODE BY DEFAULT) ==================== */
 .sim-drawer {
   background: var(--ui-card);

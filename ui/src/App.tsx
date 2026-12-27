@@ -17,6 +17,7 @@ import {
   UploadIcon,
   VolumeIcon,
 } from './components/MeepMark';
+import { ShinyBadge, SlidingNumber, SpotlightCard } from './components/MotionPrimitives';
 import type {
   ClaudeAccent,
   ColorMode,
@@ -820,11 +821,11 @@ export default function App() {
   const currentApproval = awaitingApproval[0] ?? null;
   const phaseInfo = useMemo(() => PHASE_COPY[nicPhase], [nicPhase]);
 
-  // Enhanced Interactive Corner Dock Mode
+  // Enhanced Interactive Cult UI Dynamic Island Corner Dock Mode
   if (collapsedDock) {
     return (
       <div className="fab-screen" data-design={designStyle} data-accent={activeAccent} data-mode={colorMode}>
-        <div className="corner-dock-shell">
+        <div className={`corner-dock-shell texture-rim ${phaseInfo.busy ? 'dock-live' : ''}`}>
           <button
             className="corner-dock-main"
             onClick={() => setCollapsedDock(false)}
@@ -839,11 +840,17 @@ export default function App() {
                 </span>
               </div>
               <div style={{ fontSize: 13.5, color: 'var(--ui-supporting)', marginTop: 2 }}>
-                {activeTransfer
-                  ? `传输中 ${transferProgress}% · ${activeTransfer.peerName}`
-                  : doNotDisturb
-                    ? '免打扰已开启 · 点击展开'
-                    : `离线待命中 · 已有 ${files.length} 份会议文件`}
+                {activeTransfer ? (
+                  <>
+                    传输中 <SlidingNumber value={transferProgress} suffix="%" /> · {activeTransfer.peerName}
+                  </>
+                ) : doNotDisturb ? (
+                  '免打扰已开启 · 点击展开'
+                ) : (
+                  <>
+                    离线待命中 · 已有 <SlidingNumber value={files.length} suffix=" 份会议文件" />
+                  </>
+                )}
               </div>
             </div>
           </button>
@@ -855,6 +862,17 @@ export default function App() {
               onClick={() => handleDoNotDisturbChange(!doNotDisturb)}
             >
               {doNotDisturb ? '解除免打扰' : '免打扰'}
+            </button>
+            <button
+              className="ui-btn ui-btn-surface ui-btn-compact"
+              style={{ minHeight: 42, padding: '0 12px', fontSize: 13 }}
+              onClick={() => {
+                setCollapsedDock(false);
+                setShowAudioTest(true);
+              }}
+            >
+              <VolumeIcon size={15} />
+              音响测试
             </button>
             <button
               className="ui-btn ui-btn-tonal ui-btn-compact"
@@ -942,7 +960,7 @@ export default function App() {
                 <div style={{ minWidth: 0 }}>
                   <div className="board-title-display">{boardName}</div>
                   <div className="brand-meta">
-                    <span className="ui-chip ui-chip-primary">免联网离线直连</span>
+                    <ShinyBadge>免联网离线直连</ShinyBadge>
                     <span className="ui-chip">Apple AirDrop</span>
                     <span className="ui-chip">小米互传 · MTA v1</span>
                     {doNotDisturb && <span className="ui-chip ui-chip-warn">免打扰已开启</span>}
@@ -981,8 +999,8 @@ export default function App() {
 
           {/* Focused Full-Width Meeting Workspace */}
           <div className="board-shell">
-            {/* Single-NIC Live Status Banner */}
-            <section className="status-banner">
+            {/* Single-NIC Live Status Banner with Aceternity Moving Border when busy + Spotlight hover */}
+            <SpotlightCard className="status-banner" activeGlow={phaseInfo.busy}>
               <div className="status-left">
                 <div className={`status-icon-box ${phaseInfo.busy ? 'busy' : ''}`}>
                   <RadioIcon size={22} />
@@ -997,7 +1015,7 @@ export default function App() {
                 {activeTransfer ? (
                   <div style={{ textAlign: 'right' }}>
                     <div style={{ fontSize: 14.5, fontWeight: 700, marginBottom: 6, fontVariantNumeric: 'tabular-nums' }}>
-                      {activeTransfer.peerName} · {transferProgress}%
+                      {activeTransfer.peerName} · <SlidingNumber value={transferProgress} suffix="%" />
                     </div>
                     <div className="progress-track">
                       <div className="progress-fill" style={{ width: `${transferProgress}%` }} />
@@ -1014,13 +1032,15 @@ export default function App() {
                   <span className="ui-chip ui-chip-warn">单卡排队中：{pendingQueue.length} 项</span>
                 )}
               </div>
-            </section>
+            </SpotlightCard>
 
             {/* Full-Width Focused Meeting Files Area */}
             <main className="col-section">
               <div className="section-header" style={{ flexWrap: 'wrap' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                  <h2 className="section-title">本次会议文件（{files.length}）</h2>
+                  <h2 className="section-title">
+                    本次会议文件（<SlidingNumber value={files.length} />）
+                  </h2>
                   {files.length >= 2 && (
                     <div className="filter-bar" role="tablist" aria-label="会议文件分类筛选">
                       {(
@@ -1074,7 +1094,7 @@ export default function App() {
               </div>
 
               {files.length === 0 ? (
-                <div className="empty-board">
+                <SpotlightCard className="empty-board">
                   <MeepBadge size={66} editorial={isEditorial} />
                   <h3>无需连 Wi-Fi，手机直接把文件传上大屏</h3>
                   <p>
@@ -1082,16 +1102,16 @@ export default function App() {
                     <strong>{boardName}</strong>；也可直接把大屏桌面/U 盘文件拖入此窗口离线发给手机。
                   </p>
                   <div className="guide-pair">
-                    <div className="guide-tile">
+                    <div className="guide-tile texture-rim">
                       <div className="guide-tile-title">苹果 iPhone / iPad / Mac</div>
                       <div className="guide-tile-body">选中文件 → 点「共享」→「隔空投送」→ 选择本会议室大屏名称</div>
                     </div>
-                    <div className="guide-tile">
+                    <div className="guide-tile texture-rim">
                       <div className="guide-tile-title">小米 / 红米 / vivo / 荣耀</div>
                       <div className="guide-tile-body">打开「小米互传 / 互传」→ 选中文件点「发送」→ 选择本会议室大屏</div>
                     </div>
                   </div>
-                </div>
+                </SpotlightCard>
               ) : visibleFiles.length === 0 ? (
                 <div className="empty-board" style={{ padding: '36px 24px' }}>
                   <p>当前分类下暂无文件。</p>

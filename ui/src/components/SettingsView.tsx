@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 import React, { useState } from 'react';
 import { ArrowLeftIcon, CheckIcon, CopyIcon, MoonIcon, ShieldIcon, SunIcon, VolumeIcon } from './MeepMark';
+import { SpotlightCard } from './MotionPrimitives';
 import { RSSI_THRESHOLDS, RssiPreset } from '../lib/types';
 
 export type DesignStyle = 'claude' | 'google';
@@ -145,7 +146,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <span className="ui-chip ui-chip-primary">{isEditorial ? 'Claude 暖纸书刊' : 'Google 原生 M3'}</span>
             </div>
 
-            <div className="panel-card">
+            <SpotlightCard className="panel-card">
               {/* Design Style Visual Preview Cards */}
               <div>
                 <div className="setting-label" style={{ marginBottom: 8 }}>
@@ -261,10 +262,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </button>
                 </div>
               </div>
-            </div>
+            </SpotlightCard>
 
             {/* Single-NIC Engine Tuning & IT Diagnostics Card */}
-            <div className="panel-card" style={{ gap: 14 }}>
+            <SpotlightCard className="panel-card" style={{ gap: 14 }}>
               <div className="setting-row" style={{ minHeight: 42 }}>
                 <div>
                   <div className="setting-label">单网卡连传热态保活</div>
@@ -300,7 +301,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     : '字体：STIX Two Text (OFL 1.1) · 引擎：zheznanohana/nekodrop (GPL-2.0-only)'}
                 </div>
                 <button
-                  className="ui-btn ui-btn-surface ui-btn-compact"
+                  className={`ui-btn ui-btn-compact copy-morph-btn ${copiedDiag ? 'ui-btn-tonal copied' : 'ui-btn-surface'}`}
                   style={{ minHeight: 38, padding: '0 12px', fontSize: 13 }}
                   onClick={handleCopyDiagnostics}
                 >
@@ -308,7 +309,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   {copiedDiag ? '已复制诊断' : '复制诊断'}
                 </button>
               </div>
-            </div>
+            </SpotlightCard>
           </section>
 
           {/* Right Column: Meeting Room Identity & Privacy Guardrails */}
@@ -321,7 +322,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </span>
             </div>
 
-            <div className="panel-card">
+            <SpotlightCard className="panel-card">
               {/* Board Name Input */}
               <div>
                 <div className="setting-label" style={{ marginBottom: 8 }}>
@@ -453,10 +454,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   })}
                 </div>
               </div>
-            </div>
+            </SpotlightCard>
 
             {/* Privacy & Zero-Cloud Architecture Card */}
-            <div className="panel-card" style={{ gap: 12 }}>
+            <SpotlightCard className="panel-card" style={{ gap: 12 }}>
               <div className="setting-row" style={{ minHeight: 34 }}>
                 <div>
                   <div className="setting-label">会议室隐私安全保障</div>
@@ -469,7 +470,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <span className="ui-chip">独立会话目录隔离</span>
                 <span className="ui-chip">路径穿越防御已启用</span>
               </div>
-            </div>
+            </SpotlightCard>
           </section>
         </main>
 
