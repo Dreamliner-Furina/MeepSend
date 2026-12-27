@@ -339,20 +339,38 @@ export default function App() {
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
-    // Sync persisted meeting-board settings down to the Rust host on startup
-    if (initial.boardName) void invokeDesktop('set_board_name', { name: initial.boardName });
-    if (initial.rssiPreset) void invokeDesktop('set_rssi_preset', { preset: initial.rssiPreset });
-    if (initial.idleKeepaliveSecs) void invokeDesktop('set_idle_seconds', { seconds: initial.idleKeepaliveSecs });
+    let cancelled = false;
 
-    void invokeDesktop<RuntimeDiagnostics>('get_runtime_diagnostics').then((diag) => {
-      if (!diag) return;
-      setRuntimeDiag(diag);
-      if (diag.engineDetected && diag.servicePipeReachable) {
-        pushLog('success', `已检测到 Windows 底层引擎：${diag.enginePath ?? 'nekodrop-engine.exe'}`);
-      } else if (!diag.engineDetected) {
-        pushLog('warn', '未检测到 nekodrop-engine.exe：请运行安装目录下 scripts\\fetch-nekodrop-engine.ps1。');
+    const bootstrapDesktop = async () => {
+      // Sync persisted meeting-board settings down to the Rust host before spawning workers.
+      if (initial.boardName) await invokeDesktop('set_board_name', { name: initial.boardName });
+      if (initial.rssiPreset) await invokeDesktop('set_rssi_preset', { preset: initial.rssiPreset });
+      if (initial.idleKeepaliveSecs) {
+        await invokeDesktop('set_idle_seconds', { seconds: initial.idleKeepaliveSecs });
       }
-    });
+
+      const diag = await invokeDesktop<RuntimeDiagnostics>('get_runtime_diagnostics');
+      if (!diag || cancelled) return;
+      setRuntimeDiag(diag);
+
+      if (diag.engineDetected) {
+        pushLog('success', `已检测到 Windows 底层引擎：${diag.enginePath ?? 'nekodrop-engine.exe'}`);
+        const launchMsg = await invokeDesktop<string>('start_live_engines');
+        if (cancelled) return;
+        if (launchMsg) {
+          pushLog('info', launchMsg);
+          const refreshed = await invokeDesktop<RuntimeDiagnostics>('get_runtime_diagnostics');
+          if (refreshed && !cancelled) setRuntimeDiag(refreshed);
+        }
+      } else {
+        pushLog('warn', '未检测到 nekodrop-engine.exe：请安装 nekodrop 或运行 scripts\\fetch-nekodrop-engine.ps1。');
+      }
+    };
+
+    void bootstrapDesktop();
+    return () => {
+      cancelled = true;
+    };
   }, [initial.boardName, initial.idleKeepaliveSecs, initial.rssiPreset, pushLog]);
 
   const updatePhase = useCallback((next: NicPhase) => {

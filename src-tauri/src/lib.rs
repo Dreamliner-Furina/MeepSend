@@ -91,11 +91,24 @@ fn start_live_engines(state: State<'_, AppState>) -> Result<String, String> {
 #[tauri::command]
 fn set_board_name(name: String, state: State<'_, AppState>) -> String {
     let trimmed = name.trim();
-    let mut guard = state.board_name.lock().unwrap();
-    if !trimmed.is_empty() {
-        *guard = trimmed.chars().take(32).collect();
+    let (updated, changed) = {
+        let mut guard = state.board_name.lock().unwrap();
+        let next: String = trimmed.chars().take(32).collect();
+        let changed = !next.is_empty() && *guard != next;
+        if changed {
+            *guard = next;
+        }
+        (guard.clone(), changed)
+    };
+    if changed && state.supervisor.lock().unwrap().diagnostics().workers_running {
+        let session_dir = state.vault.lock().unwrap().session_dir();
+        let _ = state
+            .supervisor
+            .lock()
+            .unwrap()
+            .start_workers(&updated, &session_dir);
     }
-    guard.clone()
+    updated
 }
 
 #[tauri::command]

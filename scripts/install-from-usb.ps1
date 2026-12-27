@@ -117,9 +117,15 @@ $candidates = @(
     (Join-Path $env:ProgramFiles 'MeepSend\runtime\nekodrop\nekodrop-engine.exe'),
     (Join-Path $env:ProgramFiles 'MeepSend\nekodrop-engine.exe'),
     (Join-Path $env:ProgramFiles 'nekodrop\nekodrop-engine.exe'),
-    (Join-Path $env:LOCALAPPDATA 'MeepSend\runtime\nekodrop\nekodrop-engine.exe')
+    (Join-Path $env:LOCALAPPDATA 'MeepSend\runtime\nekodrop\nekodrop-engine.exe'),
+    'D:\nekodrop\nekodrop-engine.exe',
+    'E:\nekodrop\nekodrop-engine.exe'
 )
-$foundEngine = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+$svcProp = Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Services\NekoDropService' -Name ImagePath -ErrorAction SilentlyContinue
+if ($svcProp -and $svcProp.ImagePath -match '([^"]+nekodrop-engine\.exe)') {
+    $candidates = @($Matches[1]) + $candidates
+}
+$foundEngine = $candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 
 if ($foundEngine) {
     Write-Host "[就绪] 已检测到离线引擎: $foundEngine" -ForegroundColor Green
