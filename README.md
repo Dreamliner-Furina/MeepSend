@@ -19,6 +19,8 @@
 ---
 
 > **使用说明书（可直接打印贴在会议室大屏旁）**：参见仓库根目录 [**MeepSend使用说明.docx**](MeepSend使用说明.docx)（第 1 页为面向普通参会者的零术语极简上手页，第 2 页起为详细原理与管理员部署手册）。
+>
+> **大屏断网 / 无法访问 GitHub？看这里**：参见 [**本地 U 盘离线安装指南（Markdown 版）**](docs/OFFLINE_USB_INSTALL.md) 或可打印 Word 版 [**MeepSend本地U盘离线安装指南.docx**](MeepSend本地U盘离线安装指南.docx)，配合 [`scripts/install-from-usb.ps1`](scripts/install-from-usb.ps1) 全程零联网 5 分钟拷盘装完。
 
 > **上游致谢与合规声明**  
 > MeepSend 的底层离线无线电、AWDL 及互传联盟协议引擎以独立进程 IPC 解耦方式复用开源项目 [zheznanohana/nekodrop](https://github.com/zheznanohana/nekodrop)（GPL-2.0-only）。图标采用开源衬线字体 **STIX Two Text**（SIL OFL 1.1）矢量轮廓绘制，零版权风险。详细声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
@@ -69,10 +71,13 @@ powershell -ExecutionPolicy Bypass -File .\scripts\check-board-hardware.ps1
 
 自动检测 Windows 版本、内置无线网卡 PCI ID 支持等级，以及 **BLE 外设广播（LE Peripheral Role）** 支持状态。
 
-### Step 1：安装 MeepSend 并拉取官方 `nekodrop` 底层引擎
+### Step 1：安装 MeepSend 并部署官方 `nekodrop` 底层引擎
 
-1. 双击运行 **`MeepSend_0.1.0_x64-setup.exe`** 完成安装；
-2. 运行安装目录中的 **`scripts\fetch-nekodrop-engine.ps1`**，自动从官方 GitHub Releases 拉取底层引擎并校验 SHA-256（建议首次部署前先创建 Windows 系统还原点）。
+- **联网大屏安装**：
+  1. 双击运行 **`MeepSend_0.1.0_x64-setup.exe`** 完成安装；
+  2. 运行安装目录中的 **`scripts\fetch-nekodrop-engine.ps1`**，自动从官方 GitHub Releases 拉取底层引擎并校验 SHA-256（建议首次部署前先创建 Windows 系统还原点）。
+- **断网 / 不便访问 GitHub 的大屏（U 盘本地安装）**：
+  - 在可联网电脑将 `MeepSend_*_x64-setup.exe`、`nekodrop-*-setup.exe`（或 `.zip`）及 Win10 离线 WebView2 安装包拷入 U 盘，插入大屏按 [**本地 U 盘离线安装指南**](docs/OFFLINE_USB_INSTALL.md) 逐步双击安装，或运行 U 盘内的 **`install-from-usb.ps1`** 一键全自动离线部署。
 
 ### 本地预览大屏前端模拟器（macOS / Windows / Linux 通用）
 
@@ -98,10 +103,14 @@ MeepSend/
 ├── scripts/
 │   ├── check-board-hardware.ps1  # Step 0：会议室大屏只读硬件体检脚本
 │   ├── fetch-nekodrop-engine.ps1 # 官方 nekodrop 底层引擎拉取与 SHA-256 校验脚本
+│   ├── install-from-usb.ps1      # 断网大屏 U 盘离线一键安装脚本
 │   └── build-windows-installer.ps1 # Windows 本地一键打包 NSIS .exe 安装包脚本
-├── docs/ARCHITECTURE.md          # 单网卡离线直连架构详设
+├── docs/
+│   ├── ARCHITECTURE.md           # 单网卡离线直连架构详设
+│   └── OFFLINE_USB_INSTALL.md    # 无网络 / 不便访问 GitHub 的 U 盘本地安装指南
 ├── .github/workflows/            # CI 测试 + Windows x64 .exe 自动构建与 Release 发布流水线
 ├── MeepSend使用说明.docx          # 二合一使用说明书（单页极简版 + 详细技术手册）
+├── MeepSend本地U盘离线安装指南.docx # 可打印/拷盘离线阅读的 Word 版 U 盘安装指南
 ├── CHANGELOG.md · CONTRIBUTING.md · SECURITY.md · THIRD_PARTY_NOTICES.md · LICENSE
 ```
 

@@ -42,9 +42,11 @@
     "resources": {
       "../scripts/check-board-hardware.ps1": "scripts/check-board-hardware.ps1",
       "../scripts/fetch-nekodrop-engine.ps1": "scripts/fetch-nekodrop-engine.ps1",
+      "../scripts/install-from-usb.ps1": "scripts/install-from-usb.ps1",
       "../LICENSE": "licenses/MeepSend-GPL-2.0.txt",
       "../THIRD_PARTY_NOTICES.md": "licenses/THIRD_PARTY_NOTICES.md",
-      "../MeepSend使用说明.docx": "docs/MeepSend-User-Guide.docx"
+      "../MeepSend使用说明.docx": "docs/MeepSend-User-Guide.docx",
+      "../MeepSend本地U盘离线安装指南.docx": "docs/MeepSend-Offline-USB-Install-Guide.docx"
     },
     "windows": {
       "webviewInstallMode": {
