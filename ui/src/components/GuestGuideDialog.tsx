@@ -28,7 +28,7 @@ export const GuestGuideDialog: React.FC<GuestGuideDialogProps> = ({
             <span className="ui-chip ui-chip-primary">无需连 Wi-Fi · 无需装 App · 手机直传大屏</span>
             <span className="ui-chip">
               <ShieldIcon size={14} />
-              有效距离：{RSSI_THRESHOLDS[rssiPreset].desc}
+              接收范围：{RSSI_THRESHOLDS[rssiPreset].label}（{RSSI_THRESHOLDS[rssiPreset].desc}）
             </span>
           </div>
           <button className="ui-btn ui-btn-surface ui-btn-compact" onClick={onClose} aria-label="关闭投送指引">

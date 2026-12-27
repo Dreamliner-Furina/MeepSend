@@ -21,7 +21,7 @@
 > **合订版使用、离线安装与运维技术手册（6 页 A4，正反面刚好 3 张纸）**：参见仓库根目录 [**MeepSend使用说明.docx**](MeepSend使用说明.docx)（上篇第 1 页参会者零术语上手页可直接张贴大屏旁；下篇第 2–6 页包含断网 U 盘离线安装详解、硬件体检解读、单网卡让权与管道协议原理、芯片兼容矩阵、运维路径全表与 8 大故障速查；GitHub 网页版离线安装说明亦可查看 [docs/OFFLINE_USB_INSTALL.md](docs/OFFLINE_USB_INSTALL.md)）。
 
 > **上游致谢与合规声明**  
-> MeepSend 的底层离线无线电、AWDL 及互传联盟协议引擎以独立进程 IPC 解耦方式复用开源项目 [zheznanohana/nekodrop](https://github.com/zheznanohana/nekodrop)（GPL-2.0-only）。图标采用开源衬线字体 **STIX Two Text**（SIL OFL 1.1）矢量轮廓绘制，零版权风险。详细声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+> MeepSend 的底层离线无线电、AWDL 及互传联盟协议引擎以独立进程 IPC 解耦方式复用开源项目 [zheznanohana/nekodrop](https://github.com/zheznanohana/nekodrop)（GPL-2.0-only）。整套应用字体采用自托管开源可变字体 **Noto Sans SC（思源黑体 · `SIL OFL 1.1`）**，图标采用开源衬线字体 **STIX Two Text**（`SIL OFL 1.1`），完全开源免版权。详细声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ---
 
@@ -32,7 +32,7 @@
   - **小米 / Redmi（及 vivo / 荣耀 / 魅族）**：原生系统「小米互传 / 互传联盟（MTA v1）」通过 **BLE 发现 + Wi-Fi Direct 临时热点直连**，无需登录小米账号、无需路由器。
   - **单网卡智能让权调度器（`meepsend-coordinator`）**：默认由 Windows 原厂驱动持有网卡（小米 MTA v1 零延迟直连）；收到苹果唤醒自动暂停 MTA 并瞬时接管网卡运行 AWDL，传完 5 秒内快速归还；双手机并发时自动排队续传。
 - **双设计语言（默认 Claude 暖纸书刊风 + 独立设置页一键切回 Google 原生 Material 3）与 Windows 触控大屏专项适配**
-  - **Claude 暖纸书刊风（默认）**：温润暖羊皮纸（`#F5F4ED`）与黑曜石（`#181715`）双外观抗高亮度大屏眩光，支持 `Cosmic / Alpine / Sierra` 三套强调色、零投影 1px 细描边与无缝单细线文件卡片；在独立「大屏设置」页可一键切换 **Google 原生（Material 3 Expressive）**、BLE 围栏、2×2 会议室运维开关及单网卡热态保活。
+  - **Claude 暖纸书刊风（默认）**：温润暖羊皮纸（`#F5F4ED`）与黑曜石（`#181715`）双外观抗高亮度大屏眩光，支持 `Cosmic / Alpine / Sierra` 三套强调色、零投影 1px 细描边与无缝单细线文件卡片；在独立「大屏设置」页可统一修改会议室名称、切换 **Google 原生（Material 3 Expressive）**、调节接收距离范围（`1.5–3 米 / 3–6 米 / 6–12 米 / 不限距离`）、2×2 会议室运维开关及单网卡热态保活。
   - **静音无打扰接收成功动画 & 会前音响测试**：彻底取消收件提示音以免打断会议发言，收到文件后在界面顶部展示 SVG 勾选成功动画与新文件行柔和呼吸高亮（支持一键直达全屏演示）；内置「设备音频与音量测试」弹窗，支持用户自行上传 MP3/WAV/M4A/FLAC/OGG 音频文件（或使用内置左右声道校准音），通过 0%–100% 触控滑块、4 档快捷音量与循环播放实测会议室音响。
   - **会议全流程效率工具**：增强型全屏演示舞台（三色手写批注画笔 + 一键合成 PNG 批注快照存入文件栏 + 演讲倒计时）、苹果↔小米跨生态批量接力发回、离线会议速记（生成 `.md`）、6 米远距「投送指引」大看板、本机/U 盘拖拽导入、待讲置顶与灵动角落悬浮胶囊。
   - **防社死 & 防隔壁误发 & 散会阅后即焚**：内置 5 点滑动均值 **BLE RSSI 距离围栏**、确认接收前严格禁止预览原图、一键粉碎临时会话目录与 30/60/120 分钟无人自动清理。

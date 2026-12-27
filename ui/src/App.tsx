@@ -490,7 +490,7 @@ export default function App() {
         setBlockedCount((c) => c + 1);
         pushLog(
           'warn',
-          `RSSI 围栏拦截隔壁设备 ${req.peerName} (${req.rssiDbm} dBm < 阈值 ${threshold} dBm)`,
+          `超出接收距离范围 (${RSSI_THRESHOLDS[rssiPreset].label})，已拦截隔壁设备 ${req.peerName} (${req.rssiDbm} dBm)`,
         );
         return;
       }
@@ -694,7 +694,7 @@ export default function App() {
   const handleRssiPresetChange = (key: RssiPreset) => {
     setRssiPreset(key);
     void invokeDesktop('set_rssi_preset', { preset: key });
-    pushLog('info', `BLE 距离围栏切换为：${RSSI_THRESHOLDS[key].label}`);
+    pushLog('info', `接收距离范围切换为：${RSSI_THRESHOLDS[key].label}（${RSSI_THRESHOLDS[key].desc}）`);
   };
 
   const handleIdleKeepaliveChange = (secs: number) => {
@@ -958,7 +958,9 @@ export default function App() {
               <div className="brand-row">
                 <MeepBadge size={58} editorial={isEditorial} />
                 <div style={{ minWidth: 0 }}>
-                  <div className="board-title-display">{boardName}</div>
+                  <div className="board-title-display" title="可在右上角「设置」中修改会议室名称">
+                    {boardName}
+                  </div>
                   <div className="brand-meta">
                     <ShinyBadge>免联网离线直连</ShinyBadge>
                     <span className="ui-chip">Apple AirDrop</span>
@@ -1024,7 +1026,7 @@ export default function App() {
                 ) : (
                   <span className="ui-chip">
                     <ShieldIcon size={14} />
-                    围栏：{RSSI_THRESHOLDS[rssiPreset].label}
+                    接收范围：{RSSI_THRESHOLDS[rssiPreset].label}
                     {blockedCount > 0 ? ` · 已拦截 ${blockedCount}` : ''}
                   </span>
                 )}
@@ -1201,7 +1203,7 @@ export default function App() {
                     模拟双机并发让权
                   </button>
                   <button className="ui-btn ui-btn-danger" onClick={simNeighborSpam}>
-                    模拟隔壁误发 (-79dBm)
+                    模拟隔壁超距误发
                   </button>
                 </div>
                 <div className="log-box" aria-live="polite">

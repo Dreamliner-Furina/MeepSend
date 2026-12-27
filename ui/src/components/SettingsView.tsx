@@ -29,13 +29,6 @@ export const GOOGLE_ACCENTS: { id: GoogleAccent; label: string; desc: string; he
   { id: 'sage-green', label: '鼠尾草绿', desc: '柔和森林绿', hex: '#146C2E' },
 ];
 
-const RSSI_SHORT_LABEL: Record<RssiPreset, string> = {
-  'strict-room': '严防串房',
-  'standard-room': '标准室',
-  'open-hall': '大会堂',
-  disabled: '关闭',
-};
-
 interface SettingsViewProps {
   boardName: string;
   onBoardNameChange: (name: string) => void;
@@ -107,7 +100,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       `MeepSend v0.1.0 (GPL-2.0-only) 会议室运维诊断报告`,
       `大屏名称: ${boardName}`,
       `设计风格: ${designStyle} (${colorMode})`,
-      `BLE 围栏: ${RSSI_THRESHOLDS[rssiPreset].label} | 已拦截隔壁: ${blockedCount} 次`,
+      `接收距离范围: ${RSSI_THRESHOLDS[rssiPreset].label} (${RSSI_THRESHOLDS[rssiPreset].dbm} dBm) | 已拦截隔壁: ${blockedCount} 次`,
       `单网卡热态保活: ${idleKeepaliveSecs} 秒 | 无人自动清理: ${autoPurgeMins} 分钟`,
       `开机悬浮窗: ${launchMinimizedOnBoot ? '开启' : '关闭'} | 自动演示: ${autoPresentOnApprove ? '开启' : '关闭'} | 收件成功动效: ${receiveAnimEnabled ? '开启(静默)' : '关闭'}`,
       `底层引擎: ${runtimeDiag ? (runtimeDiag.engineDetected ? runtimeDiag.enginePath ?? 'detected' : 'not-found') : 'web-preview'}`,
@@ -166,7 +159,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       Claude 暖纸书刊
                       {designStyle === 'claude' && <CheckIcon size={15} />}
                     </div>
-                    <div className="style-card-desc">暖羊皮纸护眼底色 · 1px 细线装帧 · 衬线标题</div>
+                    <div className="style-card-desc">暖羊皮纸护眼底色 · 1px 细线装帧 · 零投影</div>
                   </button>
 
                   <button
@@ -298,7 +291,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     ? runtimeDiag.engineDetected
                       ? `引擎就绪：${runtimeDiag.enginePath ?? 'nekodrop-engine.exe'}`
                       : '未检测到 nekodrop-engine.exe（可运行 fetch-nekodrop-engine.ps1）'
-                    : '字体：STIX Two Text (OFL 1.1) · 引擎：zheznanohana/nekodrop (GPL-2.0-only)'}
+                    : '界面字体：Noto Sans SC Variable · 图标：STIX Two Text（均 SIL OFL 1.1）'}
                 </div>
                 <button
                   className={`ui-btn ui-btn-compact copy-morph-btn ${copiedDiag ? 'ui-btn-tonal copied' : 'ui-btn-surface'}`}
@@ -315,7 +308,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {/* Right Column: Meeting Room Identity & Privacy Guardrails */}
           <section className="col-section">
             <div className="section-header">
-              <h2 className="section-title">会议室安全与防误发围栏</h2>
+              <h2 className="section-title">会议室名称与防误发设置</h2>
               <span className="ui-chip">
                 <ShieldIcon size={14} />
                 已拦截隔壁：{blockedCount} 次
@@ -323,10 +316,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             <SpotlightCard className="panel-card">
-              {/* Board Name Input */}
+              {/* Board Name Input (Sole unified entry point for changing meeting room name) */}
               <div>
-                <div className="setting-label" style={{ marginBottom: 8 }}>
-                  会议室大屏名称（手机搜索显示名）
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 10 }}>
+                  <span className="setting-label">会议室大屏名称</span>
+                  <span style={{ fontSize: 12.5, color: 'var(--ui-supporting)' }}>
+                    修改后实时同步至苹果隔空投送与小米互传显示名
+                  </span>
                 </div>
                 <input
                   className="settings-text-input"
@@ -404,15 +400,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
               </div>
 
-              {/* BLE RSSI Fence */}
+              {/* Distance Range Filter (Direct distance labels, no jargon) */}
               <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                  <span className="setting-label">BLE 距离围栏</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 10 }}>
+                  <span className="setting-label">接收距离范围</span>
                   <span style={{ fontSize: 13.5, color: 'var(--ui-supporting)', fontVariantNumeric: 'tabular-nums' }}>
-                    {RSSI_THRESHOLDS[rssiPreset].label} · {RSSI_THRESHOLDS[rssiPreset].desc}
+                    当前：{RSSI_THRESHOLDS[rssiPreset].label} · {RSSI_THRESHOLDS[rssiPreset].desc}
                   </span>
                 </div>
-                <div className="seg-control" role="radiogroup" aria-label="BLE 距离围栏">
+                <div className="seg-control" role="radiogroup" aria-label="接收距离范围">
                   {(Object.keys(RSSI_THRESHOLDS) as RssiPreset[]).map((key) => {
                     const active = rssiPreset === key;
                     return (
@@ -424,7 +420,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         onClick={() => onRssiPresetChange(key)}
                       >
                         {active && !isEditorial && <CheckIcon size={12} />}
-                        {RSSI_SHORT_LABEL[key]}
+                        {RSSI_THRESHOLDS[key].label}
                       </button>
                     );
                   })}

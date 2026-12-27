@@ -17,6 +17,7 @@ MeepSend builds upon the open-source wireless interoperability ecosystem created
 
 | Asset | License | Usage |
 | :--- | :--- | :--- |
+| **Noto Sans SC (思源黑体可变字体 · `@fontsource-variable/noto-sans-sc`)** | SIL Open Font License 1.1 (OFL-1.1) | Unified open-source UI typography bundled cleanly offline across all screens, titles, buttons, controls, and dialogs. |
 | **STIX Two Text** (STI Pub Companies / Tiro Typeworks) | SIL Open Font License 1.1 (OFL-1.1) | Vector glyph outlines for the `Meep` serif wordmark app icon (`assets/meepsend-icon.svg`, `assets/meepsend-icon.png`, `src-tauri/icons/*`). Free for open-source and commercial distribution with no trademark/copyright restrictions. |
 
 ## 3. Transitive Upstream Open-Source Projects (via `nekodrop`)

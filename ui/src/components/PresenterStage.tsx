@@ -320,15 +320,15 @@ export const PresenterStage: React.FC<PresenterStageProps> = ({
     ctx.strokeRect(40, 40, outW - 80, outH - 80);
 
     ctx.fillStyle = '#C96442';
-    ctx.font = '600 22px system-ui, sans-serif';
+    ctx.font = '600 22px "Noto Sans SC Variable", "Microsoft YaHei UI", sans-serif';
     ctx.fillText(`MeepSend · ${boardName}`, 84, 108);
 
     ctx.fillStyle = '#1C1B18';
-    ctx.font = '700 44px Georgia, serif';
+    ctx.font = '700 44px "Noto Sans SC Variable", "Microsoft YaHei UI", sans-serif';
     ctx.fillText(file.name.slice(0, 34), 84, 186);
 
     ctx.fillStyle = '#5C584F';
-    ctx.font = '500 22px system-ui, sans-serif';
+    ctx.font = '500 22px "Noto Sans SC Variable", "Microsoft YaHei UI", sans-serif';
     ctx.fillText(
       `来源：${file.senderName}  ·  ${protocolBadgeLabel(file.protocol)}  ·  ${formatBytes(file.sizeBytes)}`,
       84,
@@ -338,13 +338,13 @@ export const PresenterStage: React.FC<PresenterStageProps> = ({
     if (file.textContent) {
       const lines = file.textContent.split('\n').slice(0, 12);
       ctx.fillStyle = '#1C1B18';
-      ctx.font = '500 24px system-ui, sans-serif';
+      ctx.font = '500 24px "Noto Sans SC Variable", "Microsoft YaHei UI", sans-serif';
       lines.forEach((line, i) => {
         ctx.fillText(line.slice(0, 56), 84, 304 + i * 34);
       });
     } else {
       ctx.fillStyle = '#5C584F';
-      ctx.font = '500 24px system-ui, sans-serif';
+      ctx.font = '500 24px "Noto Sans SC Variable", "Microsoft YaHei UI", sans-serif';
       ctx.fillText('会议室全屏批注画布快照（可直接通过 AirDrop / 小米互传离线带走）', 84, 330);
     }
 

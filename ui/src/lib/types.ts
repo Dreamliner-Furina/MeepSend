@@ -53,10 +53,10 @@ export interface CoordinatorLog {
 }
 
 export const RSSI_THRESHOLDS: Record<RssiPreset, { dbm: number; label: string; desc: string }> = {
-  'strict-room': { dbm: -58, label: '严防串房 (-58 dBm)', desc: '约 1.5–3 米 · 小会议室' },
-  'standard-room': { dbm: -68, label: '标准会议室 (-68 dBm)', desc: '约 3–6 米 · 推荐默认' },
-  'open-hall': { dbm: -82, label: '大会堂 (-82 dBm)', desc: '约 6–12 米 · 大型报告厅' },
-  disabled: { dbm: -127, label: '关闭围栏', desc: '不限制蓝牙信号距离' },
+  'strict-room': { dbm: -58, label: '1.5–3 米', desc: '仅限屏前小范围，防隔壁误发' },
+  'standard-room': { dbm: -68, label: '3–6 米', desc: '常规会议室范围（推荐默认）' },
+  'open-hall': { dbm: -82, label: '6–12 米', desc: '大型会议室 / 报告厅' },
+  disabled: { dbm: -127, label: '不限距离', desc: '允许附近任意可连接设备' },
 };
 
 export function formatBytes(bytes: number): string {

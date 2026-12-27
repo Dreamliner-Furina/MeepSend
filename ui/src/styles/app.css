@@ -31,8 +31,8 @@
   --ui-btn-radius: 10px;
   --ui-inner-radius: 10px;
   --ui-chip-radius: 8px;
-  --ui-font-display: 'STIX Two Text', 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'SimSun', Georgia, serif;
-  --ui-font-body: 'Segoe UI Variable', 'PingFang SC', 'Microsoft YaHei UI', system-ui, -apple-system, sans-serif;
+  --ui-font-display: 'Noto Sans SC Variable', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
+  --ui-font-body: 'Noto Sans SC Variable', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
 }
 
 [data-design='claude'][data-mode='dark'] {
@@ -57,8 +57,8 @@
   --ui-btn-radius: 10px;
   --ui-inner-radius: 10px;
   --ui-chip-radius: 8px;
-  --ui-font-display: 'STIX Two Text', 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'SimSun', Georgia, serif;
-  --ui-font-body: 'Segoe UI Variable', 'PingFang SC', 'Microsoft YaHei UI', system-ui, -apple-system, sans-serif;
+  --ui-font-display: 'Noto Sans SC Variable', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
+  --ui-font-body: 'Noto Sans SC Variable', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
 }
 
 /* Claude Accent: Cosmic (Anthropic Warm Terracotta) */
@@ -104,8 +104,8 @@
   --ui-btn-radius: 999px;
   --ui-inner-radius: 14px;
   --ui-chip-radius: 9px;
-  --ui-font-display: 'Google Sans', 'Segoe UI Variable', 'Roboto', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
-  --ui-font-body: 'Google Sans', 'Segoe UI Variable', 'Roboto', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+  --ui-font-display: 'Noto Sans SC Variable', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
+  --ui-font-body: 'Noto Sans SC Variable', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
 }
 
 [data-design='google'][data-accent='google-blue'][data-mode='light'] {
@@ -2072,7 +2072,7 @@ body,
   padding: 12px 14px;
   max-height: 150px;
   overflow-y: auto;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--ui-font-body);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
   display: flex;
