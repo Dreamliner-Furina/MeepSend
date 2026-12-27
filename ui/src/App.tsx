@@ -139,7 +139,7 @@ export default function App() {
   const [colorMode, setColorMode] = useState<ColorMode>(initial.colorMode ?? 'light');
 
   const [boardName, setBoardName] = useState(initial.boardName ?? '3楼 · 创新大会议室');
-  const [collapsedDock, setCollapsedDock] = useState(false);
+  const [collapsedDock, setCollapsedDock] = useState(initial.launchMinimizedOnBoot ?? false);
   const [showSimulator, setShowSimulator] = useState(false);
   const [showGuestGuide, setShowGuestGuide] = useState(false);
   const [showQuickNote, setShowQuickNote] = useState(false);
@@ -182,6 +182,7 @@ export default function App() {
   const dragCounterRef = useRef(0);
   const blobUrlsRef = useRef<Set<string>>(new Set());
   const timersRef = useRef<Set<number>>(new Set());
+  const lastActivityRef = useRef<number>(Date.now());
   const toastTimerRef = useRef<number | null>(null);
   const freshTimerRef = useRef<number | null>(null);
   const startExecutionRef = useRef<(req: TransferRequest, autoPresent: boolean) => void>(() => {});
@@ -243,8 +244,73 @@ export default function App() {
     launchMinimizedOnBoot,
   ]);
 
+  const pushLog = useCallback((level: CoordinatorLog['level'], text: string) => {
+    setLogs((prev) => [
+      { id: `${Date.now()}-${Math.random().toString(16).slice(2, 6)}`, time: nowTimeLabel(), level, text },
+      ...prev.slice(0, 39),
+    ]);
+  }, []);
+
+  // Auto-purge session files when the board sits completely idle for `autoPurgeMins`
+  useEffect(() => {
+    if (files.length === 0) return;
+    lastActivityRef.current = Date.now();
+    let lastBump = lastActivityRef.current;
+
+    const bumpActivity = () => {
+      const now = Date.now();
+      if (now - lastBump > 10_000) {
+        lastBump = now;
+        lastActivityRef.current = now;
+      }
+    };
+
+    window.addEventListener('pointerdown', bumpActivity, { passive: true });
+    window.addEventListener('keydown', bumpActivity, { passive: true });
+
+    const intervalId = window.setInterval(() => {
+      if (Date.now() - lastActivityRef.current >= autoPurgeMins * 60_000) {
+        setFiles((prev) => {
+          prev.forEach((f) => {
+            if (f.previewUrl && f.previewUrl.startsWith('blob:')) {
+              revokeBlobUrl(f.previewUrl);
+              blobUrlsRef.current.delete(f.previewUrl);
+            }
+          });
+          return [];
+        });
+        setPresentingFileId(null);
+        setRelayTargetFile(null);
+        setCategoryFilter('all');
+        void invokeDesktop('purge_session');
+        pushLog('warn', `已连续 ${autoPurgeMins} 分钟无人操作，系统已自动清理全部会议临时文件。`);
+      }
+    }, 30_000);
+
+    return () => {
+      window.removeEventListener('pointerdown', bumpActivity);
+      window.removeEventListener('keydown', bumpActivity);
+      window.clearInterval(intervalId);
+    };
+  }, [files.length, autoPurgeMins, pushLog]);
+
+  // Global Escape shortcut to dismiss active lightweight modal dialogs
+  useEffect(() => {
+    if (!showAudioTest && !showGuestGuide && !showQuickNote && !relayTargetFile) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (showAudioTest) setShowAudioTest(false);
+      else if (showGuestGuide) setShowGuestGuide(false);
+      else if (showQuickNote) setShowQuickNote(false);
+      else if (relayTargetFile) setRelayTargetFile(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showAudioTest, showGuestGuide, showQuickNote, relayTargetFile]);
+
   const triggerReceiveFeedback = useCallback(
     (title: string, detail: string, newIds: string[] = [], targetFileId?: string) => {
+      lastActivityRef.current = Date.now();
       if (!receiveAnimEnabled) return;
       setReceiveToast({
         id: `toast-${Date.now()}`,
@@ -270,15 +336,13 @@ export default function App() {
     [receiveAnimEnabled],
   );
 
-  const pushLog = useCallback((level: CoordinatorLog['level'], text: string) => {
-    setLogs((prev) => [
-      { id: `${Date.now()}-${Math.random().toString(16).slice(2, 6)}`, time: nowTimeLabel(), level, text },
-      ...prev.slice(0, 39),
-    ]);
-  }, []);
-
   useEffect(() => {
     if (!isTauriRuntime()) return;
+    // Sync persisted meeting-board settings down to the Rust host on startup
+    if (initial.boardName) void invokeDesktop('set_board_name', { name: initial.boardName });
+    if (initial.rssiPreset) void invokeDesktop('set_rssi_preset', { preset: initial.rssiPreset });
+    if (initial.idleKeepaliveSecs) void invokeDesktop('set_idle_seconds', { seconds: initial.idleKeepaliveSecs });
+
     void invokeDesktop<RuntimeDiagnostics>('get_runtime_diagnostics').then((diag) => {
       if (!diag) return;
       setRuntimeDiag(diag);
@@ -288,7 +352,7 @@ export default function App() {
         pushLog('warn', '未检测到 nekodrop-engine.exe：请运行安装目录下 scripts\\fetch-nekodrop-engine.ps1。');
       }
     });
-  }, [pushLog]);
+  }, [initial.boardName, initial.idleKeepaliveSecs, initial.rssiPreset, pushLog]);
 
   const updatePhase = useCallback((next: NicPhase) => {
     phaseRef.current = next;
@@ -582,27 +646,32 @@ export default function App() {
     [pushLog, triggerReceiveFeedback],
   );
 
-  // Drag-and-drop handlers for local PC / USB files
+  const hasBlockingOverlay = Boolean(
+    showAudioTest || showGuestGuide || showQuickNote || relayTargetFile || presentingFileId || awaitingApproval.length > 0,
+  );
+
+  // Drag-and-drop handlers for local PC / USB files (ignored when an overlay dialog handles its own files)
   const handleDragEnter = (e: React.DragEvent) => {
-    if (!e.dataTransfer.types.includes('Files')) return;
+    if (hasBlockingOverlay || !e.dataTransfer.types.includes('Files')) return;
     e.preventDefault();
     dragCounterRef.current += 1;
     setDragHovering(true);
   };
 
   const handleDragOver = (e: React.DragEvent) => {
-    if (!e.dataTransfer.types.includes('Files')) return;
+    if (hasBlockingOverlay || !e.dataTransfer.types.includes('Files')) return;
     e.preventDefault();
   };
 
   const handleDragLeave = (e: React.DragEvent) => {
-    if (!e.dataTransfer.types.includes('Files')) return;
+    if (hasBlockingOverlay || !e.dataTransfer.types.includes('Files')) return;
     e.preventDefault();
     dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
     if (dragCounterRef.current === 0) setDragHovering(false);
   };
 
   const handleDrop = (e: React.DragEvent) => {
+    if (hasBlockingOverlay) return;
     e.preventDefault();
     dragCounterRef.current = 0;
     setDragHovering(false);
@@ -745,6 +814,8 @@ export default function App() {
     () => (presentingFileId ? files.find((f) => f.id === presentingFileId) ?? null : null),
     [files, presentingFileId],
   );
+
+  const freshFileSet = useMemo(() => new Set(freshFileIds), [freshFileIds]);
 
   const currentApproval = awaitingApproval[0] ?? null;
   const phaseInfo = useMemo(() => PHASE_COPY[nicPhase], [nicPhase]);
@@ -1031,7 +1102,7 @@ export default function App() {
               ) : (
                 <div className="file-stack">
                   {visibleFiles.map((file) => (
-                    <article key={file.id} className={`file-row ${freshFileIds.includes(file.id) ? 'file-row-fresh' : ''}`}>
+                    <article key={file.id} className={`file-row ${freshFileSet.has(file.id) ? 'file-row-fresh' : ''}`}>
                       <div className="file-left">
                         <div className={`file-tag ${file.category}`}>
                           {file.category === 'presentation'

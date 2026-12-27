@@ -185,8 +185,20 @@ export const AudioTestDialog: React.FC<AudioTestDialogProps> = ({ onClose }) => 
     setCurrentTime(nextSecs);
   };
 
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragActive(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.stopPropagation();
+    setDragActive(false);
+  };
+
   const handleDropFile = (e: React.DragEvent) => {
     e.preventDefault();
+    e.stopPropagation();
     setDragActive(false);
     const f = e.dataTransfer.files[0];
     if (f) handleLoadFile(f);
@@ -223,11 +235,8 @@ export const AudioTestDialog: React.FC<AudioTestDialogProps> = ({ onClose }) => 
         {/* Upload / Drop Custom Audio Area */}
         <div
           className={`audio-drop-box ${dragActive ? 'dragging' : ''}`}
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDragActive(true);
-          }}
-          onDragLeave={() => setDragActive(false)}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
           onDrop={handleDropFile}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0, flex: 1 }}>

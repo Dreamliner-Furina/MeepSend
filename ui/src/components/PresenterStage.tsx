@@ -104,6 +104,21 @@ export const PresenterStage: React.FC<PresenterStageProps> = ({
     return () => window.clearInterval(id);
   }, [timerRunning]);
 
+  // Support wireless presenter clicker remotes (PageDown/Right -> Next, PageUp/Left -> Prev, Esc -> Exit)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      } else if ((e.key === 'ArrowRight' || e.key === 'PageDown') && hasNext) {
+        onSelectFile(files[currentIdx + 1]);
+      } else if ((e.key === 'ArrowLeft' || e.key === 'PageUp') && hasPrev) {
+        onSelectFile(files[currentIdx - 1]);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [currentIdx, files, hasNext, hasPrev, onClose, onSelectFile]);
+
   // Full redraw is invoked ONLY on mount, resize, undo, clear, or slide change — never during pointermove.
   const redrawCanvas = useCallback((allStrokes: Stroke[]) => {
     const canvas = canvasRef.current;
