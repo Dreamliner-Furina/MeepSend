@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 import React, { useState } from 'react';
-import { ArrowLeftIcon, CheckIcon, CopyIcon, MoonIcon, ShieldIcon, SunIcon } from './MeepMark';
+import { ArrowLeftIcon, CheckIcon, CopyIcon, MoonIcon, ShieldIcon, SunIcon, VolumeIcon } from './MeepMark';
 import { RSSI_THRESHOLDS, RssiPreset } from '../lib/types';
 
 export type DesignStyle = 'claude' | 'google';
@@ -48,8 +48,8 @@ interface SettingsViewProps {
   onColorModeChange: (mode: ColorMode) => void;
   doNotDisturb: boolean;
   onDoNotDisturbChange: (on: boolean) => void;
-  chirpEnabled: boolean;
-  onChirpEnabledChange: (on: boolean) => void;
+  receiveAnimEnabled: boolean;
+  onReceiveAnimEnabledChange: (on: boolean) => void;
   autoPresentOnApprove: boolean;
   onAutoPresentOnApproveChange: (on: boolean) => void;
   launchMinimizedOnBoot: boolean;
@@ -62,6 +62,7 @@ interface SettingsViewProps {
   idleKeepaliveSecs: number;
   onIdleKeepaliveSecsChange: (secs: number) => void;
   runtimeDiag: RuntimeDiagnostics | null;
+  onOpenAudioTest: () => void;
   onResetDefaults: () => void;
   onBack: () => void;
 }
@@ -79,8 +80,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onColorModeChange,
   doNotDisturb,
   onDoNotDisturbChange,
-  chirpEnabled,
-  onChirpEnabledChange,
+  receiveAnimEnabled,
+  onReceiveAnimEnabledChange,
   autoPresentOnApprove,
   onAutoPresentOnApproveChange,
   launchMinimizedOnBoot,
@@ -93,6 +94,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   idleKeepaliveSecs,
   onIdleKeepaliveSecsChange,
   runtimeDiag,
+  onOpenAudioTest,
   onResetDefaults,
   onBack,
 }) => {
@@ -106,7 +108,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       `设计风格: ${designStyle} (${colorMode})`,
       `BLE 围栏: ${RSSI_THRESHOLDS[rssiPreset].label} | 已拦截隔壁: ${blockedCount} 次`,
       `单网卡热态保活: ${idleKeepaliveSecs} 秒 | 无人自动清理: ${autoPurgeMins} 分钟`,
-      `开机悬浮窗: ${launchMinimizedOnBoot ? '开启' : '关闭'} | 自动演示: ${autoPresentOnApprove ? '开启' : '关闭'}`,
+      `开机悬浮窗: ${launchMinimizedOnBoot ? '开启' : '关闭'} | 自动演示: ${autoPresentOnApprove ? '开启' : '关闭'} | 收件成功动效: ${receiveAnimEnabled ? '开启(静默)' : '关闭'}`,
       `底层引擎: ${runtimeDiag ? (runtimeDiag.engineDetected ? runtimeDiag.enginePath ?? 'detected' : 'not-found') : 'web-preview'}`,
     ].join('\n');
 
@@ -353,16 +355,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
                 <div className="toggle-tile">
                   <div style={{ minWidth: 0 }}>
-                    <div className="setting-label" style={{ fontSize: 15 }}>收件提示音</div>
-                    <div className="setting-desc" style={{ fontSize: 12.5 }}>完成时轻播 Meep 声</div>
+                    <div className="setting-label" style={{ fontSize: 15 }}>收件成功动效</div>
+                    <div className="setting-desc" style={{ fontSize: 12.5 }}>全程静音 · 界面动效提示</div>
                   </div>
                   <button
                     role="switch"
-                    aria-checked={chirpEnabled}
-                    className={`ui-switch ${chirpEnabled ? 'on' : ''}`}
-                    onClick={() => onChirpEnabledChange(!chirpEnabled)}
+                    aria-checked={receiveAnimEnabled}
+                    className={`ui-switch ${receiveAnimEnabled ? 'on' : ''}`}
+                    onClick={() => onReceiveAnimEnabledChange(!receiveAnimEnabled)}
                   >
-                    <span className="ui-switch-thumb">{chirpEnabled && !isEditorial && <CheckIcon size={12} />}</span>
+                    <span className="ui-switch-thumb">{receiveAnimEnabled && !isEditorial && <CheckIcon size={12} />}</span>
                   </button>
                 </div>
 
@@ -473,9 +475,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         {/* Bottom Ergonomic Touch Footer for Standing Presenters */}
         <footer className="bottom-dock">
-          <button className="ui-btn ui-btn-surface" onClick={onResetDefaults}>
-            恢复默认外观与围栏
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <button className="ui-btn ui-btn-surface" onClick={onResetDefaults}>
+              恢复默认外观与围栏
+            </button>
+            <button className="ui-btn ui-btn-tonal" onClick={onOpenAudioTest}>
+              <VolumeIcon />
+              设备音频与音量测试
+            </button>
+          </div>
           <button className="ui-btn ui-btn-filled" onClick={onBack}>
             <ArrowLeftIcon />
             完成并返回大屏首页

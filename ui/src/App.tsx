@@ -15,6 +15,7 @@ import {
   ShieldIcon,
   TrashIcon,
   UploadIcon,
+  VolumeIcon,
 } from './components/MeepMark';
 import type {
   ClaudeAccent,
@@ -39,8 +40,10 @@ const QuickNoteDialog = lazy(() =>
 const GuestGuideDialog = lazy(() =>
   import('./components/GuestGuideDialog').then((m) => ({ default: m.GuestGuideDialog })),
 );
+const AudioTestDialog = lazy(() =>
+  import('./components/AudioTestDialog').then((m) => ({ default: m.AudioTestDialog })),
+);
 import { invokeDesktop, isTauriRuntime } from './lib/bridge';
-import { playMeepChirp } from './lib/chirp';
 import {
   BoardFile,
   CoordinatorLog,
@@ -58,6 +61,13 @@ const STORAGE_KEY = 'meepsend_board_prefs_v2';
 
 type CategoryFilter = 'all' | 'presentation' | 'doc-note' | 'image';
 
+interface ReceiveToastState {
+  id: string;
+  title: string;
+  detail: string;
+  targetFileId?: string;
+}
+
 interface SavedPrefs {
   designStyle: DesignStyle;
   claudeAccent: ClaudeAccent;
@@ -67,7 +77,7 @@ interface SavedPrefs {
   rssiPreset: RssiPreset;
   autoPurgeMins: number;
   idleKeepaliveSecs: number;
-  chirpEnabled: boolean;
+  receiveAnimEnabled: boolean;
   autoPresentOnApprove: boolean;
   launchMinimizedOnBoot: boolean;
 }
@@ -133,12 +143,15 @@ export default function App() {
   const [showSimulator, setShowSimulator] = useState(false);
   const [showGuestGuide, setShowGuestGuide] = useState(false);
   const [showQuickNote, setShowQuickNote] = useState(false);
+  const [showAudioTest, setShowAudioTest] = useState(false);
   const [relayTargetFile, setRelayTargetFile] = useState<BoardFile | null>(null);
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
   const [dragHovering, setDragHovering] = useState(false);
+  const [receiveToast, setReceiveToast] = useState<ReceiveToastState | null>(null);
+  const [freshFileIds, setFreshFileIds] = useState<string[]>([]);
 
   const [doNotDisturb, setDoNotDisturb] = useState(false);
-  const [chirpEnabled, setChirpEnabled] = useState(initial.chirpEnabled ?? true);
+  const [receiveAnimEnabled, setReceiveAnimEnabled] = useState(initial.receiveAnimEnabled ?? true);
   const [autoPresentOnApprove, setAutoPresentOnApprove] = useState(initial.autoPresentOnApprove ?? false);
   const [launchMinimizedOnBoot, setLaunchMinimizedOnBoot] = useState(initial.launchMinimizedOnBoot ?? false);
   const [rssiPreset, setRssiPreset] = useState<RssiPreset>(initial.rssiPreset ?? 'standard-room');
@@ -169,6 +182,8 @@ export default function App() {
   const dragCounterRef = useRef(0);
   const blobUrlsRef = useRef<Set<string>>(new Set());
   const timersRef = useRef<Set<number>>(new Set());
+  const toastTimerRef = useRef<number | null>(null);
+  const freshTimerRef = useRef<number | null>(null);
   const startExecutionRef = useRef<(req: TransferRequest, autoPresent: boolean) => void>(() => {});
 
   const activeAccent = designStyle === 'claude' ? claudeAccent : googleAccent;
@@ -184,6 +199,8 @@ export default function App() {
         window.clearTimeout(id);
       });
       timers.clear();
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      if (freshTimerRef.current !== null) window.clearTimeout(freshTimerRef.current);
       blobs.forEach((url) => revokeBlobUrl(url));
       blobs.clear();
     };
@@ -202,7 +219,7 @@ export default function App() {
           rssiPreset,
           autoPurgeMins,
           idleKeepaliveSecs,
-          chirpEnabled,
+          receiveAnimEnabled,
           autoPresentOnApprove,
           launchMinimizedOnBoot,
         };
@@ -221,10 +238,37 @@ export default function App() {
     rssiPreset,
     autoPurgeMins,
     idleKeepaliveSecs,
-    chirpEnabled,
+    receiveAnimEnabled,
     autoPresentOnApprove,
     launchMinimizedOnBoot,
   ]);
+
+  const triggerReceiveFeedback = useCallback(
+    (title: string, detail: string, newIds: string[] = [], targetFileId?: string) => {
+      if (!receiveAnimEnabled) return;
+      setReceiveToast({
+        id: `toast-${Date.now()}`,
+        title,
+        detail,
+        targetFileId,
+      });
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = window.setTimeout(() => {
+        setReceiveToast(null);
+        toastTimerRef.current = null;
+      }, 3800);
+
+      if (newIds.length > 0) {
+        setFreshFileIds(newIds);
+        if (freshTimerRef.current !== null) window.clearTimeout(freshTimerRef.current);
+        freshTimerRef.current = window.setTimeout(() => {
+          setFreshFileIds([]);
+          freshTimerRef.current = null;
+        }, 2600);
+      }
+    },
+    [receiveAnimEnabled],
+  );
 
   const pushLog = useCallback((level: CoordinatorLog['level'], text: string) => {
     setLogs((prev) => [
@@ -295,13 +339,21 @@ export default function App() {
                 receivedAtMs: Date.now(),
               }));
               setFiles((prev) => [...newFiles, ...prev]);
-              if (chirpEnabled) playMeepChirp();
+              triggerReceiveFeedback(
+                newFiles.length > 1 ? `已静默接收 ${newFiles.length} 份会议文件` : '文件接收成功',
+                `${req.peerName} · ${req.fileNames.join('、')}`,
+                newFiles.map((f) => f.id),
+                newFiles[0]?.id,
+              );
               pushLog('success', `已安全接收来自 ${req.peerName} 的 ${req.fileNames.join(', ')}`);
               if (autoPresent && newFiles[0]) {
                 setPresentingFileId(newFiles[0].id);
               }
             } else {
-              if (chirpEnabled) playMeepChirp();
+              triggerReceiveFeedback(
+                '已离线回传至手机',
+                `${req.peerName} · 共 ${req.fileNames.length} 份文件`,
+              );
               pushLog('success', `已离线回传至 ${req.peerName}（共 ${req.fileNames.length} 份：${req.fileNames.join(', ')}）`);
             }
 
@@ -342,7 +394,7 @@ export default function App() {
         beginTransferPhase();
       }
     },
-    [chirpEnabled, idleKeepaliveSecs, pushLog, runNextFromQueue, updatePhase],
+    [idleKeepaliveSecs, pushLog, runNextFromQueue, triggerReceiveFeedback, updatePhase],
   );
   startExecutionRef.current = startExecution;
 
@@ -472,13 +524,12 @@ export default function App() {
     };
     setFiles((prev) => [noteFile, ...prev]);
     setShowQuickNote(false);
-    if (chirpEnabled) playMeepChirp();
+    triggerReceiveFeedback('已生成离线会议纪要', fileName, [noteFile.id], noteFile.id);
     pushLog('success', `已生成离线会议纪要：${fileName}（可直接发回苹果/小米手机）`);
   };
 
   const handleSaveAnnotatedSnapshot = (snapshot: BoardFile) => {
     setFiles((prev) => [snapshot, ...prev]);
-    if (chirpEnabled) playMeepChirp();
     pushLog('success', `已保存演示批注快照：${snapshot.name}`);
   };
 
@@ -520,10 +571,15 @@ export default function App() {
       );
 
       setFiles((prev) => [...imported, ...prev]);
-      if (chirpEnabled) playMeepChirp();
+      triggerReceiveFeedback(
+        imported.length > 1 ? `已导入 ${imported.length} 份本机文件` : '本机文件已导入',
+        imported.map((f) => f.name).join('、'),
+        imported.map((f) => f.id),
+        imported[0]?.id,
+      );
       pushLog('success', `已从本机导入 ${imported.length} 份文件，可直接离线传给苹果与小米手机。`);
     },
-    [chirpEnabled, pushLog],
+    [pushLog, triggerReceiveFeedback],
   );
 
   // Drag-and-drop handlers for local PC / USB files
@@ -584,7 +640,7 @@ export default function App() {
     setColorMode('light');
     handleBoardNameChange('3楼 · 创新大会议室');
     handleDoNotDisturbChange(false);
-    setChirpEnabled(true);
+    setReceiveAnimEnabled(true);
     setAutoPresentOnApprove(false);
     setLaunchMinimizedOnBoot(false);
     handleRssiPresetChange('standard-room');
@@ -786,8 +842,8 @@ export default function App() {
             onColorModeChange={setColorMode}
             doNotDisturb={doNotDisturb}
             onDoNotDisturbChange={handleDoNotDisturbChange}
-            chirpEnabled={chirpEnabled}
-            onChirpEnabledChange={setChirpEnabled}
+            receiveAnimEnabled={receiveAnimEnabled}
+            onReceiveAnimEnabledChange={setReceiveAnimEnabled}
             autoPresentOnApprove={autoPresentOnApprove}
             onAutoPresentOnApproveChange={setAutoPresentOnApprove}
             launchMinimizedOnBoot={launchMinimizedOnBoot}
@@ -800,6 +856,7 @@ export default function App() {
             idleKeepaliveSecs={idleKeepaliveSecs}
             onIdleKeepaliveSecsChange={handleIdleKeepaliveChange}
             runtimeDiag={runtimeDiag}
+            onOpenAudioTest={() => setShowAudioTest(true)}
             onResetDefaults={handleResetDefaults}
             onBack={() => setActiveView('home')}
           />
@@ -823,6 +880,14 @@ export default function App() {
               </div>
 
               <div className="topbar-controls">
+                <button
+                  className="ui-btn ui-btn-surface"
+                  onClick={() => setShowAudioTest(true)}
+                  title="上传本地音频文件或使用校准音测试会议室音响音量"
+                >
+                  <VolumeIcon />
+                  音响测试
+                </button>
                 <button
                   className="ui-btn ui-btn-surface"
                   onClick={() => setShowGuestGuide(true)}
@@ -966,7 +1031,7 @@ export default function App() {
               ) : (
                 <div className="file-stack">
                   {visibleFiles.map((file) => (
-                    <article key={file.id} className="file-row">
+                    <article key={file.id} className={`file-row ${freshFileIds.includes(file.id) ? 'file-row-fresh' : ''}`}>
                       <div className="file-left">
                         <div className={`file-tag ${file.category}`}>
                           {file.category === 'presentation'
@@ -1134,8 +1199,55 @@ export default function App() {
         </div>
       )}
 
+      {/* Silent Visual Receive Success Animation Toast */}
+      {receiveToast && (
+        <div key={receiveToast.id} className="receive-toast" role="status" aria-live="polite">
+          <div className="receive-toast-badge" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 28 28" fill="none">
+              <circle className="receive-check-circle" cx="14" cy="14" r="11.5" stroke="currentColor" strokeWidth="2.2" />
+              <path
+                className="receive-check-mark"
+                d="M9 14.5L12.6 18L19.4 10.6"
+                stroke="currentColor"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </div>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div className="receive-toast-title">{receiveToast.title}</div>
+            <div className="receive-toast-detail">{receiveToast.detail}</div>
+          </div>
+          {receiveToast.targetFileId && (
+            <button
+              className="ui-btn ui-btn-filled ui-btn-compact"
+              style={{ minHeight: 40, padding: '0 14px', fontSize: 13.5 }}
+              onClick={() => {
+                setPresentingFileId(receiveToast.targetFileId ?? null);
+                setReceiveToast(null);
+              }}
+            >
+              <PlayIcon size={13} />
+              立即演示
+            </button>
+          )}
+          <button
+            className="remove-icon-btn"
+            style={{ width: 34, height: 34 }}
+            onClick={() => setReceiveToast(null)}
+            aria-label="关闭接收成功提示"
+          >
+            <CloseIcon size={14} />
+          </button>
+          <div className="receive-toast-bar" />
+        </div>
+      )}
+
       {/* Lazy-loaded Secondary Overlays (Zero cold-start overhead when idle) */}
       <Suspense fallback={null}>
+        {showAudioTest && <AudioTestDialog onClose={() => setShowAudioTest(false)} />}
+
         {showGuestGuide && (
           <GuestGuideDialog
             boardName={boardName}

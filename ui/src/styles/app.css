@@ -1653,6 +1653,206 @@ body,
   background: var(--ui-outline);
 }
 
+/* ==================== SILENT RECEIVE SUCCESS ANIMATION ==================== */
+@keyframes toastEnter {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -18px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+@keyframes checkCircleDraw {
+  from {
+    stroke-dashoffset: 76;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes checkMarkDraw {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes toastProgress {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes freshRowGlow {
+  0% {
+    background: var(--ui-primary-container);
+  }
+  100% {
+    background: var(--ui-card);
+  }
+}
+
+.receive-toast {
+  position: fixed;
+  top: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 160;
+  width: min(620px, calc(100vw - 40px));
+  padding: 14px 16px 17px;
+  border-radius: var(--ui-card-radius);
+  background: var(--ui-card);
+  border: 1.5px solid var(--ui-primary);
+  box-shadow: 0 14px 36px rgba(24, 23, 21, 0.16);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  overflow: hidden;
+  animation: toastEnter 0.34s cubic-bezier(0.2, 0.9, 0.25, 1.05) both;
+}
+
+.receive-toast-badge {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--ui-primary-container);
+  color: var(--ui-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.receive-check-circle {
+  stroke-dasharray: 76;
+  stroke-dashoffset: 0;
+  animation: checkCircleDraw 0.42s ease-out both;
+}
+
+.receive-check-mark {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 0;
+  animation: checkMarkDraw 0.28s ease-out 0.18s both;
+}
+
+.receive-toast-title {
+  font-family: var(--ui-font-display);
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--ui-text);
+}
+
+.receive-toast-detail {
+  margin-top: 2px;
+  font-size: 13.5px;
+  color: var(--ui-supporting);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.receive-toast-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3.5px;
+  background: var(--ui-primary);
+  transform-origin: left center;
+  animation: toastProgress 3.8s linear forwards;
+}
+
+.file-row-fresh {
+  animation: freshRowGlow 2.4s ease-out;
+}
+
+/* ==================== DEVICE AUDIO & VOLUME TEST DIALOG ==================== */
+.audio-drop-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 16px 18px;
+  border-radius: var(--ui-inner-radius);
+  background: var(--ui-surface-container);
+  border: 1.5px dashed var(--ui-outline);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.audio-drop-box.dragging {
+  background: var(--ui-primary-container);
+  border-color: var(--ui-primary);
+}
+
+.audio-icon-badge {
+  width: 46px;
+  height: 46px;
+  border-radius: var(--ui-inner-radius);
+  background: var(--ui-primary-container);
+  color: var(--ui-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.audio-track-name {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--ui-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.audio-track-sub {
+  margin-top: 3px;
+  font-size: 13px;
+  color: var(--ui-supporting);
+}
+
+.audio-panel {
+  padding: 16px 18px;
+  border-radius: var(--ui-inner-radius);
+  background: var(--ui-surface-container);
+  border: 1px solid var(--ui-outline-variant);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.audio-time-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ui-supporting);
+  font-variant-numeric: tabular-nums;
+}
+
+.audio-volume-readout {
+  font-family: var(--ui-font-display);
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--ui-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.touch-range {
+  width: 100%;
+  height: 32px;
+  accent-color: var(--ui-primary);
+  cursor: pointer;
+}
+
 /* ==================== COLLAPSIBLE SIMULATOR BAR (CLEAN MEETING MODE BY DEFAULT) ==================== */
 .sim-drawer {
   background: var(--ui-card);
