@@ -18,9 +18,7 @@
 
 ---
 
-> **使用说明书（可直接打印贴在会议室大屏旁）**：参见仓库根目录 [**MeepSend使用说明.docx**](MeepSend使用说明.docx)（第 1 页为面向普通参会者的零术语极简上手页，第 2 页起为详细原理与管理员部署手册）。
->
-> **大屏断网 / 无法访问 GitHub？看这里**：参见 [**本地 U 盘离线安装指南（Markdown 版）**](docs/OFFLINE_USB_INSTALL.md) 或可打印 Word 版 [**MeepSend本地U盘离线安装指南.docx**](MeepSend本地U盘离线安装指南.docx)，配合 [`scripts/install-from-usb.ps1`](scripts/install-from-usb.ps1) 全程零联网 5 分钟拷盘装完。
+> **合订版使用与 U 盘离线安装手册（4 页 A4，正反面刚好 2 张纸）**：参见仓库根目录 [**MeepSend使用说明.docx**](MeepSend使用说明.docx)（第 1 页参会者零术语上手页可直接张贴大屏旁，第 2 页断网 U 盘离线安装详解，第 3–4 页协议原理、硬件兼容与故障速查；GitHub 网页版离线安装说明亦可查看 [docs/OFFLINE_USB_INSTALL.md](docs/OFFLINE_USB_INSTALL.md)）。
 
 > **上游致谢与合规声明**  
 > MeepSend 的底层离线无线电、AWDL 及互传联盟协议引擎以独立进程 IPC 解耦方式复用开源项目 [zheznanohana/nekodrop](https://github.com/zheznanohana/nekodrop)（GPL-2.0-only）。图标采用开源衬线字体 **STIX Two Text**（SIL OFL 1.1）矢量轮廓绘制，零版权风险。详细声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
@@ -109,8 +107,7 @@ MeepSend/
 │   ├── ARCHITECTURE.md           # 单网卡离线直连架构详设
 │   └── OFFLINE_USB_INSTALL.md    # 无网络 / 不便访问 GitHub 的 U 盘本地安装指南
 ├── .github/workflows/            # CI 测试 + Windows x64 .exe 自动构建与 Release 发布流水线
-├── MeepSend使用说明.docx          # 二合一使用说明书（单页极简版 + 详细技术手册）
-├── MeepSend本地U盘离线安装指南.docx # 可打印/拷盘离线阅读的 Word 版 U 盘安装指南
+├── MeepSend使用说明.docx          # 4 页合订双面打印手册（上手 + U 盘离线安装 + 架构原理 + 故障速查）
 ├── CHANGELOG.md · CONTRIBUTING.md · SECURITY.md · THIRD_PARTY_NOTICES.md · LICENSE
 ```
 
