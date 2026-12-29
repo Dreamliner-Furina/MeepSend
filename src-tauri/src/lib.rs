@@ -7,7 +7,7 @@ use meepsend_coordinator::{
     BoardFile, CoordinatorSnapshot, FileCategory, PurgeSummary, RssiPreset, SessionVault,
     SingleNicCoordinator, TransferRequest,
 };
-use runtime::{EngineSupervisor, RawEngineEvent, RuntimeDiagnostics};
+use runtime::{DiscoveredPeer, EngineSupervisor, RawEngineEvent, RuntimeDiagnostics};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -17,6 +17,7 @@ use tauri::State;
 
 pub struct AppState {
     board_name: Mutex<String>,
+    auto_accept: Mutex<bool>,
     coordinator: Mutex<SingleNicCoordinator>,
     vault: Mutex<SessionVault>,
     awaiting_approval: Mutex<Vec<TransferRequest>>,
@@ -28,6 +29,7 @@ pub struct AppState {
 #[serde(rename_all = "camelCase")]
 pub struct BoardStateDto {
     pub board_name: String,
+    pub auto_accept: bool,
     pub session_id: String,
     pub auto_purge_minutes: u32,
     pub coordinator: CoordinatorSnapshot,
@@ -37,9 +39,21 @@ pub struct BoardStateDto {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PickedLocalFile {
+    pub path: String,
+    pub name: String,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum PolledEngineEvent {
     Asked {
+        request: TransferRequest,
+    },
+    #[serde(rename_all = "camelCase")]
+    AutoAccepted {
         request: TransferRequest,
     },
     #[serde(rename_all = "camelCase")]
@@ -57,6 +71,20 @@ pub enum PolledEngineEvent {
     Lost {
         transfer_id: String,
         reason: String,
+    },
+    PeerFound {
+        peer: DiscoveredPeer,
+    },
+    PeerGone {
+        id: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    SendState {
+        transfer_id: String,
+        state: String,
+        done: u64,
+        total: Option<u64>,
+        reason: Option<String>,
     },
     Log {
         level: String,
@@ -82,12 +110,15 @@ fn default_vault_root() -> PathBuf {
 #[tauri::command]
 fn get_board_state(state: State<'_, AppState>) -> BoardStateDto {
     let board_name = state.board_name.lock().unwrap().clone();
+    let auto_accept = *state.auto_accept.lock().unwrap();
     let coordinator = state.coordinator.lock().unwrap().snapshot();
     let vault = state.vault.lock().unwrap();
+    let session_dir = vault.session_dir();
     let awaiting_approval = state.awaiting_approval.lock().unwrap().clone();
-    let runtime = state.supervisor.lock().unwrap().diagnostics();
+    let runtime = state.supervisor.lock().unwrap().diagnostics(&session_dir);
     BoardStateDto {
         board_name,
+        auto_accept,
         session_id: vault.session_id().to_owned(),
         auto_purge_minutes: vault.auto_purge_minutes(),
         coordinator,
@@ -99,12 +130,12 @@ fn get_board_state(state: State<'_, AppState>) -> BoardStateDto {
 
 #[tauri::command]
 fn get_runtime_diagnostics(state: State<'_, AppState>) -> RuntimeDiagnostics {
-    state.supervisor.lock().unwrap().diagnostics()
+    let session_dir = state.vault.lock().unwrap().session_dir();
+    state.supervisor.lock().unwrap().diagnostics(&session_dir)
 }
 
 #[tauri::command]
 fn start_live_engines(state: State<'_, AppState>) -> Result<String, String> {
-    // Enforce single-NIC On-Demand + quick release before bringing up dual offline workers.
     let _ = pipe_client::send_pipe_command(&NekoDropPipeCommand::SetModeOnDemand);
     let _ = pipe_client::send_pipe_command(&NekoDropPipeCommand::SetQuickReleaseOnDemand(true));
     let _ = pipe_client::send_pipe_command(&NekoDropPipeCommand::SetIdleSeconds(15));
@@ -119,6 +150,44 @@ fn start_live_engines(state: State<'_, AppState>) -> Result<String, String> {
 }
 
 #[tauri::command]
+fn set_auto_accept(enabled: bool, state: State<'_, AppState>) -> bool {
+    let mut guard = state.auto_accept.lock().unwrap();
+    *guard = enabled;
+    *guard
+}
+
+#[tauri::command]
+fn set_airdrop_looking(enabled: bool, state: State<'_, AppState>) -> Result<(), String> {
+    if enabled {
+        let _ = pipe_client::send_pipe_command(&NekoDropPipeCommand::Wake);
+    }
+    state
+        .supervisor
+        .lock()
+        .unwrap()
+        .set_airdrop_looking(enabled)
+}
+
+#[tauri::command]
+fn send_files_to_peer(
+    peer_id: String,
+    file_paths: Vec<String>,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    if file_paths.is_empty() {
+        return Err("没有可发送的本地文件".to_owned());
+    }
+    let _ = pipe_client::send_pipe_command(&NekoDropPipeCommand::Wake);
+    let transfer_id = format!("tx-{}", now_ms());
+    state
+        .supervisor
+        .lock()
+        .unwrap()
+        .send_airdrop_files(&transfer_id, &peer_id, &file_paths)?;
+    Ok(transfer_id)
+}
+
+#[tauri::command]
 fn poll_engine_events(state: State<'_, AppState>) -> Vec<PolledEngineEvent> {
     let raw_events = state.supervisor.lock().unwrap().take_events();
     if raw_events.is_empty() {
@@ -126,6 +195,7 @@ fn poll_engine_events(state: State<'_, AppState>) -> Vec<PolledEngineEvent> {
     }
 
     let dnd = state.coordinator.lock().unwrap().snapshot().do_not_disturb;
+    let auto_accept = *state.auto_accept.lock().unwrap();
     let mut out = Vec::with_capacity(raw_events.len());
 
     for ev in raw_events {
@@ -144,6 +214,18 @@ fn poll_engine_events(state: State<'_, AppState>) -> Vec<PolledEngineEvent> {
                             request.peer_name
                         ),
                     });
+                } else if auto_accept {
+                    state
+                        .sender_names
+                        .lock()
+                        .unwrap()
+                        .insert(request.id.clone(), request.peer_name.clone());
+                    let _ = state
+                        .supervisor
+                        .lock()
+                        .unwrap()
+                        .answer_transfer(&request.id, true);
+                    out.push(PolledEngineEvent::AutoAccepted { request });
                 } else {
                     state
                         .sender_names
@@ -199,13 +281,11 @@ fn poll_engine_events(state: State<'_, AppState>) -> Vec<PolledEngineEvent> {
                         protocol,
                         received_at,
                     );
-                    // Preserve the actual path written by `nekodrop-engine` so Explorer/Open always targets the exact file.
                     file.local_path = full_path.to_string_lossy().into_owned();
                     file.category = FileCategory::from_filename(&file.name);
                     registered.push(file);
                 }
 
-                // Inform NekoDropService that transfer finished so On-Demand NIC can return cleanly.
                 let _ = pipe_client::send_pipe_command(&NekoDropPipeCommand::TransferDone);
 
                 out.push(PolledEngineEvent::Stored {
@@ -225,6 +305,27 @@ fn poll_engine_events(state: State<'_, AppState>) -> Vec<PolledEngineEvent> {
                     .retain(|r| r.id != transfer_id);
                 out.push(PolledEngineEvent::Lost {
                     transfer_id,
+                    reason,
+                });
+            }
+            RawEngineEvent::PeerFound { peer } => {
+                out.push(PolledEngineEvent::PeerFound { peer });
+            }
+            RawEngineEvent::PeerGone { id } => {
+                out.push(PolledEngineEvent::PeerGone { id });
+            }
+            RawEngineEvent::SendState {
+                transfer_id,
+                state: tx_state,
+                done,
+                total,
+                reason,
+            } => {
+                out.push(PolledEngineEvent::SendState {
+                    transfer_id,
+                    state: tx_state,
+                    done,
+                    total,
                     reason,
                 });
             }
@@ -249,8 +350,15 @@ fn set_board_name(name: String, state: State<'_, AppState>) -> String {
         }
         (guard.clone(), changed)
     };
-    if changed && state.supervisor.lock().unwrap().diagnostics().workers_running {
-        let session_dir = state.vault.lock().unwrap().session_dir();
+    let session_dir = state.vault.lock().unwrap().session_dir();
+    if changed
+        && state
+            .supervisor
+            .lock()
+            .unwrap()
+            .diagnostics(&session_dir)
+            .workers_running
+    {
         let _ = state
             .supervisor
             .lock()
@@ -337,10 +445,15 @@ fn purge_session(state: State<'_, AppState>) -> Result<PurgeSummary, String> {
         .purge_and_rotate(next_id)
         .map_err(|e| format!("清理会议临时文件失败: {e}"))?;
 
-    // Point live workers to the newly rotated session directory if running.
-    if state.supervisor.lock().unwrap().diagnostics().workers_running {
+    let next_dir = state.vault.lock().unwrap().session_dir();
+    if state
+        .supervisor
+        .lock()
+        .unwrap()
+        .diagnostics(&next_dir)
+        .workers_running
+    {
         let board_name = state.board_name.lock().unwrap().clone();
-        let next_dir = state.vault.lock().unwrap().session_dir();
         let _ = state
             .supervisor
             .lock()
@@ -401,12 +514,112 @@ fn open_containing_folder(local_path: String, state: State<'_, AppState>) -> Res
     }
 }
 
+#[tauri::command]
+fn open_session_folder(state: State<'_, AppState>) -> Result<String, String> {
+    let dir = state.vault.lock().unwrap().session_dir();
+    let dir_str = dir.to_string_lossy().into_owned();
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer.exe")
+            .arg(&dir)
+            .spawn()
+            .map_err(|e| format!("打开会议文件夹失败: {e}"))?;
+    }
+    Ok(dir_str)
+}
+
+#[tauri::command]
+fn pick_local_files() -> Result<Vec<PickedLocalFile>, String> {
+    #[cfg(windows)]
+    {
+        let script = concat!(
+            "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ",
+            "Add-Type -AssemblyName System.Windows.Forms; ",
+            "$d = New-Object System.Windows.Forms.OpenFileDialog; ",
+            "$d.Title = 'MeepSend - 选择要发送或演示的文件'; ",
+            "$d.Multiselect = $true; ",
+            "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ",
+            "  $d.FileNames | ForEach-Object { Write-Output $_ } ",
+            "}"
+        );
+        let mut cmd = std::process::Command::new("powershell.exe");
+        cmd.args(["-NoProfile", "-NonInteractive", "-STA", "-Command", script]);
+        runtime::configure_background_command(&mut cmd);
+        let output = cmd
+            .output()
+            .map_err(|e| format!("无法打开系统文件选择窗: {e}"))?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let mut picked = Vec::new();
+        for raw_line in stdout.lines() {
+            let trimmed = raw_line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let p = Path::new(trimmed);
+            let name = p
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| trimmed.to_owned());
+            let size_bytes = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+            picked.push(PickedLocalFile {
+                path: trimmed.to_owned(),
+                name,
+                size_bytes,
+            });
+        }
+        Ok(picked)
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(Vec::new())
+    }
+}
+
+#[tauri::command]
+fn save_text_note(
+    title: String,
+    content: String,
+    state: State<'_, AppState>,
+) -> Result<BoardFile, String> {
+    let mut vault = state.vault.lock().unwrap();
+    let safe_base: String = title
+        .trim()
+        .chars()
+        .map(|c| match c {
+            '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            _ => c,
+        })
+        .take(48)
+        .collect();
+    let file_name = if safe_base.is_empty() {
+        format!("会议速记_{}.md", now_ms() % 100_000)
+    } else if safe_base.ends_with(".md") || safe_base.ends_with(".txt") {
+        safe_base
+    } else {
+        format!("{safe_base}.md")
+    };
+    let full_path = vault.session_dir().join(&file_name);
+    std::fs::write(&full_path, content.as_bytes())
+        .map_err(|e| format!("保存文本文件失败: {e}"))?;
+    let received_at = now_ms();
+    let mut file = vault.register_received_file(
+        format!("note-{received_at}"),
+        &file_name,
+        content.len() as u64,
+        "本机速记与剪贴板".to_owned(),
+        meepsend_coordinator::Protocol::AirDrop,
+        received_at,
+    );
+    file.local_path = full_path.to_string_lossy().into_owned();
+    file.category = FileCategory::Document;
+    Ok(file)
+}
+
 pub fn run() {
     let initial_session = format!("meeting-{}", now_ms());
     let vault = SessionVault::new(default_vault_root(), initial_session)
         .expect("failed to initialize MeepSend meeting session vault");
 
-    // On Windows, proactively place NekoDropService into On-Demand + QuickRelease if running.
     if EngineSupervisor::is_service_pipe_reachable() {
         let _ = pipe_client::send_pipe_command(&NekoDropPipeCommand::SetModeOnDemand);
         let _ = pipe_client::send_pipe_command(&NekoDropPipeCommand::SetQuickReleaseOnDemand(true));
@@ -415,6 +628,7 @@ pub fn run() {
 
     let app_state = AppState {
         board_name: Mutex::new("3楼 · 创新大会议室".to_owned()),
+        auto_accept: Mutex::new(false),
         coordinator: Mutex::new(SingleNicCoordinator::default()),
         vault: Mutex::new(vault),
         awaiting_approval: Mutex::new(Vec::new()),
@@ -428,6 +642,9 @@ pub fn run() {
             get_board_state,
             get_runtime_diagnostics,
             start_live_engines,
+            set_auto_accept,
+            set_airdrop_looking,
+            send_files_to_peer,
             poll_engine_events,
             set_board_name,
             set_rssi_preset,
@@ -438,6 +655,9 @@ pub fn run() {
             purge_session,
             open_file_native,
             open_containing_folder,
+            open_session_folder,
+            pick_local_files,
+            save_text_note,
         ])
         .run(tauri::generate_context!())
         .expect("error while running MeepSend desktop shell");

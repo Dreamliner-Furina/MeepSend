@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! Discovers and supervises the out-of-process `nekodrop-engine.exe` runtime on Windows.
-//! Keeps MeepSend cleanly decoupled at the OS process / IPC boundary while bridging
-//! JSON-Lines `asked` / `incoming` / `stored` / `lost` events and `answer` commands.
+//! Bridges JSON-Lines `asked` / `incoming` / `stored` / `lost` / `peer` / `peer_gone` / `send`
+//! events and stdin commands (`answer`, `look`, `send`).
 
 use meepsend_coordinator::{Direction, Protocol, TransferRequest};
 use serde::Serialize;
@@ -23,6 +23,16 @@ pub struct RuntimeDiagnostics {
     pub engine_path: Option<String>,
     pub service_pipe_reachable: bool,
     pub workers_running: bool,
+    pub session_dir: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscoveredPeer {
+    pub id: String,
+    pub name: String,
+    pub model: String,
+    pub protocol: Protocol,
 }
 
 #[derive(Debug, Clone)]
@@ -44,6 +54,19 @@ pub enum RawEngineEvent {
     Lost {
         transfer_id: String,
         reason: String,
+    },
+    PeerFound {
+        peer: DiscoveredPeer,
+    },
+    PeerGone {
+        id: String,
+    },
+    SendState {
+        transfer_id: String,
+        state: String,
+        done: u64,
+        total: Option<u64>,
+        reason: Option<String>,
     },
     Log {
         level: String,
@@ -132,7 +155,6 @@ fn service_installed_engine_path() -> Option<PathBuf> {
 
 fn push_event(queue: &Arc<Mutex<Vec<RawEngineEvent>>>, ev: RawEngineEvent) {
     if let Ok(mut guard) = queue.lock() {
-        // Keep queue bounded even if UI is paused.
         if guard.len() > 256 {
             let drain = guard.len() - 256;
             guard.drain(0..drain);
@@ -296,6 +318,76 @@ fn parse_airdrop_stdout_line(line: &str, queue: &Arc<Mutex<Vec<RawEngineEvent>>>
                 },
             );
         }
+        "peer" => {
+            let id = v.get("id").and_then(Value::as_str).unwrap_or("").trim();
+            if id.is_empty() {
+                return;
+            }
+            let name = v
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .or_else(|| {
+                    v.get("model")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                })
+                .unwrap_or("Apple 设备")
+                .to_owned();
+            let model = v
+                .get("model")
+                .and_then(Value::as_str)
+                .unwrap_or("AirDrop")
+                .to_owned();
+            push_event(
+                queue,
+                RawEngineEvent::PeerFound {
+                    peer: DiscoveredPeer {
+                        id: id.to_owned(),
+                        name,
+                        model,
+                        protocol: Protocol::AirDrop,
+                    },
+                },
+            );
+        }
+        "peer_gone" => {
+            let id = v.get("id").and_then(Value::as_str).unwrap_or("").trim();
+            if !id.is_empty() {
+                push_event(
+                    queue,
+                    RawEngineEvent::PeerGone {
+                        id: id.to_owned(),
+                    },
+                );
+            }
+        }
+        "send" => {
+            let id = v.get("id").and_then(Value::as_str).unwrap_or("").trim();
+            let state = v
+                .get("state")
+                .and_then(Value::as_str)
+                .unwrap_or("sending")
+                .to_owned();
+            let done = v.get("done").and_then(Value::as_u64).unwrap_or(0);
+            let total = v.get("total").and_then(Value::as_u64);
+            let reason = v
+                .get("reason")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            push_event(
+                queue,
+                RawEngineEvent::SendState {
+                    transfer_id: id.to_owned(),
+                    state,
+                    done,
+                    total,
+                    reason,
+                },
+            );
+        }
         "receiving" => {
             let on = v.get("on").and_then(Value::as_bool).unwrap_or(false);
             let port = v.get("port").and_then(Value::as_u64).unwrap_or(0);
@@ -413,7 +505,7 @@ impl EngineSupervisor {
         }
     }
 
-    pub fn diagnostics(&self) -> RuntimeDiagnostics {
+    pub fn diagnostics(&self, session_dir: &Path) -> RuntimeDiagnostics {
         let engine = Self::find_engine_binary();
         RuntimeDiagnostics {
             platform: std::env::consts::OS,
@@ -421,6 +513,7 @@ impl EngineSupervisor {
             engine_path: engine.map(|p| p.to_string_lossy().into_owned()),
             service_pipe_reachable: Self::is_service_pipe_reachable(),
             workers_running: self.airdrop_child.is_some() || self.mtav1_child.is_some(),
+            session_dir: session_dir.to_string_lossy().into_owned(),
         }
     }
 
@@ -461,6 +554,40 @@ impl EngineSupervisor {
         Ok(())
     }
 
+    /// Enables or disables AirDrop nearby peer discovery (`{"do":"look","on":...}`).
+    pub fn set_airdrop_looking(&mut self, on: bool) -> Result<(), String> {
+        let sin = self
+            .airdrop_stdin
+            .as_mut()
+            .ok_or_else(|| "AirDrop 引擎未运行".to_owned())?;
+        let msg = serde_json::json!({ "do": "look", "on": on });
+        writeln!(sin, "{msg}").map_err(|e| format!("发送搜索指令失败: {e}"))?;
+        sin.flush().map_err(|e| format!("刷新搜索指令失败: {e}"))?;
+        Ok(())
+    }
+
+    /// Sends local disk files back to a discovered AirDrop peer.
+    pub fn send_airdrop_files(
+        &mut self,
+        transfer_id: &str,
+        peer_id: &str,
+        files: &[String],
+    ) -> Result<(), String> {
+        let sin = self
+            .airdrop_stdin
+            .as_mut()
+            .ok_or_else(|| "AirDrop 引擎未运行，无法发出文件".to_owned())?;
+        let msg = serde_json::json!({
+            "do": "send",
+            "id": transfer_id,
+            "peer": peer_id,
+            "files": files,
+        });
+        writeln!(sin, "{msg}").map_err(|e| format!("写入发送指令失败: {e}"))?;
+        sin.flush().map_err(|e| format!("刷新发送指令失败: {e}"))?;
+        Ok(())
+    }
+
     /// Launches `nekodrop-engine.exe` workers (`airdrop` and `mtav1`) scoped to the current meeting session folder.
     pub fn start_workers(&mut self, board_name: &str, session_dir: &Path) -> Result<String, String> {
         let engine = Self::find_engine_binary().ok_or_else(|| {
@@ -470,7 +597,6 @@ impl EngineSupervisor {
         self.stop_all();
         let dest = session_dir.to_string_lossy().into_owned();
 
-        // Upstream `nekodrop-engine airdrop` uses `--outdir` (prompt-on-receive is default).
         let mut airdrop_cmd = Command::new(&engine);
         airdrop_cmd
             .args(["airdrop", "--name", board_name, "--outdir", &dest])
@@ -494,7 +620,6 @@ impl EngineSupervisor {
                 });
         }
 
-        // Upstream `nekodrop-engine mtav1` uses `--folder` and enters discoverable mode via stdin JSON `config`.
         let mut mtav1_cmd = Command::new(&engine);
         mtav1_cmd
             .args(["mtav1", "--name", board_name, "--folder", &dest])

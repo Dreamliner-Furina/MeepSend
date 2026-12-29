@@ -45,6 +45,13 @@ export interface BoardFile {
   textContent?: string;
 }
 
+export interface DiscoveredPeer {
+  id: string;
+  name: string;
+  model: string;
+  protocol: TransferProtocol;
+}
+
 export interface CoordinatorLog {
   id: string;
   time: string;

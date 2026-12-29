@@ -79,7 +79,7 @@ const SlidingDigit: React.FC<SlidingDigitProps> = ({ digit }) => (
   <span className="sliding-digit-window" aria-hidden="true">
     <span
       className="sliding-digit-reel"
-      style={{ transform: `translate3d(0, -${digit * 10}%, 0)` }}
+      style={{ transform: `translate3d(0, -${digit * 1.25}em, 0)` }}
     >
       <span>0</span>
       <span>1</span>

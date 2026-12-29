@@ -1,10 +1,21 @@
 // SPDX-License-Identifier: GPL-2.0-only
 import React, { useState } from 'react';
-import { ArrowLeftIcon, CheckIcon, CopyIcon, MoonIcon, ShieldIcon, SunIcon, VolumeIcon } from './MeepMark';
+import {
+  ArrowLeftIcon,
+  CheckIcon,
+  CopyIcon,
+  FolderIcon,
+  MoonIcon,
+  RadioIcon,
+  ShieldIcon,
+  SunIcon,
+  VolumeIcon,
+} from './MeepMark';
 import { SpotlightCard } from './MotionPrimitives';
 import { RSSI_THRESHOLDS, RssiPreset } from '../lib/types';
 
-export type DesignStyle = 'claude' | 'google';
+export type DesignStyle = 'liquid-glass' | 'claude' | 'google';
+export type LiquidAccent = 'crystal-blue' | 'aurora-violet' | 'warm-coral';
 export type ClaudeAccent = 'cosmic' | 'alpine' | 'sierra';
 export type GoogleAccent = 'google-blue' | 'material-purple' | 'sage-green';
 export type ColorMode = 'light' | 'dark';
@@ -15,7 +26,14 @@ export interface RuntimeDiagnostics {
   enginePath: string | null;
   servicePipeReachable: boolean;
   workersRunning: boolean;
+  sessionDir?: string;
 }
+
+export const LIQUID_ACCENTS: { id: LiquidAccent; label: string; desc: string; hex: string }[] = [
+  { id: 'crystal-blue', label: '晶透海蓝', desc: 'Apple 原生通透蓝', hex: '#007AFF' },
+  { id: 'aurora-violet', label: '极光虹紫', desc: 'Intelligence 棱镜紫', hex: '#7C5CFF' },
+  { id: 'warm-coral', label: '暖陶光晕', desc: '温润品牌红陶色', hex: '#C96442' },
+];
 
 export const CLAUDE_ACCENTS: { id: ClaudeAccent; label: string; desc: string; hex: string }[] = [
   { id: 'cosmic', label: 'Cosmic', desc: '经典暖陶土橙', hex: '#C96442' },
@@ -34,6 +52,8 @@ interface SettingsViewProps {
   onBoardNameChange: (name: string) => void;
   designStyle: DesignStyle;
   onDesignStyleChange: (style: DesignStyle) => void;
+  liquidAccent: LiquidAccent;
+  onLiquidAccentChange: (accent: LiquidAccent) => void;
   claudeAccent: ClaudeAccent;
   onClaudeAccentChange: (accent: ClaudeAccent) => void;
   googleAccent: GoogleAccent;
@@ -42,6 +62,8 @@ interface SettingsViewProps {
   onColorModeChange: (mode: ColorMode) => void;
   doNotDisturb: boolean;
   onDoNotDisturbChange: (on: boolean) => void;
+  autoAccept: boolean;
+  onAutoAcceptChange: (on: boolean) => void;
   receiveAnimEnabled: boolean;
   onReceiveAnimEnabledChange: (on: boolean) => void;
   autoPresentOnApprove: boolean;
@@ -57,6 +79,8 @@ interface SettingsViewProps {
   onIdleKeepaliveSecsChange: (secs: number) => void;
   runtimeDiag: RuntimeDiagnostics | null;
   onOpenAudioTest: () => void;
+  onOpenSessionFolder: () => void;
+  onRestartEngines: () => void;
   onResetDefaults: () => void;
   onBack: () => void;
 }
@@ -66,6 +90,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onBoardNameChange,
   designStyle,
   onDesignStyleChange,
+  liquidAccent,
+  onLiquidAccentChange,
   claudeAccent,
   onClaudeAccentChange,
   googleAccent,
@@ -74,6 +100,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onColorModeChange,
   doNotDisturb,
   onDoNotDisturbChange,
+  autoAccept,
+  onAutoAcceptChange,
   receiveAnimEnabled,
   onReceiveAnimEnabledChange,
   autoPresentOnApprove,
@@ -89,21 +117,32 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onIdleKeepaliveSecsChange,
   runtimeDiag,
   onOpenAudioTest,
+  onOpenSessionFolder,
+  onRestartEngines,
   onResetDefaults,
   onBack,
 }) => {
   const isEditorial = designStyle === 'claude';
   const [copiedDiag, setCopiedDiag] = useState(false);
 
+  const styleBadgeText =
+    designStyle === 'liquid-glass'
+      ? 'Liquid Glass 纯白'
+      : designStyle === 'claude'
+        ? 'Claude 暖纸书刊'
+        : 'Google 原生 M3';
+
   const handleCopyDiagnostics = () => {
     const report = [
       `MeepSend v0.1.0 (GPL-2.0-only) 会议室运维诊断报告`,
       `大屏名称: ${boardName}`,
       `设计风格: ${designStyle} (${colorMode})`,
+      `自动接收: ${autoAccept ? '开启' : '关闭'} | 免打扰: ${doNotDisturb ? '开启' : '关闭'}`,
       `接收距离范围: ${RSSI_THRESHOLDS[rssiPreset].label} (${RSSI_THRESHOLDS[rssiPreset].dbm} dBm) | 已拦截隔壁: ${blockedCount} 次`,
       `单网卡热态保活: ${idleKeepaliveSecs} 秒 | 无人自动清理: ${autoPurgeMins} 分钟`,
-      `开机悬浮窗: ${launchMinimizedOnBoot ? '开启' : '关闭'} | 自动演示: ${autoPresentOnApprove ? '开启' : '关闭'} | 收件成功动效: ${receiveAnimEnabled ? '开启(静默)' : '关闭'}`,
+      `流光动效: ${receiveAnimEnabled ? '开启(静默)' : '关闭'} | 开机悬浮窗: ${launchMinimizedOnBoot ? '开启' : '关闭'}`,
       `底层引擎: ${runtimeDiag ? (runtimeDiag.engineDetected ? runtimeDiag.enginePath ?? 'detected' : 'not-found') : 'web-preview'}`,
+      `会话目录: ${runtimeDiag?.sessionDir ?? 'web-preview'}`,
     ].join('\n');
 
     void navigator.clipboard?.writeText(report).catch(() => {});
@@ -114,19 +153,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   return (
     <>
       <div className="topbar-wrap">
-        <header className="topbar">
+        <header className="topbar settings-topbar">
           <div className="brand-row">
-            <button className="ui-btn ui-btn-surface" onClick={onBack}>
-              <ArrowLeftIcon />
-              返回大屏首页
+            <button className="ui-btn ui-btn-surface ui-btn-compact" onClick={onBack}>
+              <ArrowLeftIcon size={16} />
+              返回
             </button>
-            <div>
+            <div style={{ minWidth: 0 }}>
               <h1 className="settings-page-title">大屏设置</h1>
-              <div className="settings-page-sub">外观风格、强调色、会议室安全围栏与单网卡运维参数（自动保存）</div>
+              <div className="settings-page-sub">外观材质、自动接收、安全围栏与底层引擎</div>
             </div>
           </div>
-
-          <span className="ui-chip">MeepSend v0.1.0 · GPL-2.0-only</span>
+          <span className="ui-chip">v0.1.0</span>
         </header>
       </div>
 
@@ -135,17 +173,33 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {/* Left Column: Appearance & Single-NIC Engine */}
           <section className="col-section">
             <div className="section-header">
-              <h2 className="section-title">外观与设计风格</h2>
-              <span className="ui-chip ui-chip-primary">{isEditorial ? 'Claude 暖纸书刊' : 'Google 原生 M3'}</span>
+              <h2 className="section-title">外观与液态玻璃材质</h2>
+              <span className="ui-chip ui-chip-primary">{styleBadgeText}</span>
             </div>
 
-            <SpotlightCard className="panel-card">
+            <SpotlightCard className="panel-card lg-surface">
               {/* Design Style Visual Preview Cards */}
               <div>
                 <div className="setting-label" style={{ marginBottom: 8 }}>
                   设计语言
                 </div>
-                <div className="style-card-grid">
+                <div className="style-card-grid style-card-grid-3">
+                  <button
+                    className={`style-preview-card ${designStyle === 'liquid-glass' ? 'active' : ''}`}
+                    onClick={() => onDesignStyleChange('liquid-glass')}
+                  >
+                    <div className="style-swatch-row">
+                      <span className="swatch-mini" style={{ background: '#FFFFFF', borderColor: '#E5E7EB' }} />
+                      <span className="swatch-mini" style={{ background: '#F3F6FA', borderColor: '#DCE3EC' }} />
+                      <span className="swatch-mini" style={{ background: '#007AFF', borderColor: '#007AFF' }} />
+                    </div>
+                    <div className="style-card-title">
+                      Liquid Glass 纯白
+                      {designStyle === 'liquid-glass' && <CheckIcon size={14} />}
+                    </div>
+                    <div className="style-card-desc">极简纯白画布 · 液态折射玻璃 · 默认推荐</div>
+                  </button>
+
                   <button
                     className={`style-preview-card ${designStyle === 'claude' ? 'active' : ''}`}
                     onClick={() => onDesignStyleChange('claude')}
@@ -156,10 +210,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       <span className="swatch-mini" style={{ background: '#C96442', borderColor: '#C96442' }} />
                     </div>
                     <div className="style-card-title">
-                      Claude 暖纸书刊
-                      {designStyle === 'claude' && <CheckIcon size={15} />}
+                      Claude 暖纸
+                      {designStyle === 'claude' && <CheckIcon size={14} />}
                     </div>
-                    <div className="style-card-desc">暖羊皮纸护眼底色 · 1px 细线装帧 · 零投影</div>
+                    <div className="style-card-desc">暖羊皮纸护眼底色 · 1px 细线装帧</div>
                   </button>
 
                   <button
@@ -172,10 +226,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       <span className="swatch-mini" style={{ background: '#0B57D0', borderColor: '#0B57D0' }} />
                     </div>
                     <div className="style-card-title">
-                      Google 原生 M3
-                      {designStyle === 'google' && <CheckIcon size={15} />}
+                      Google M3
+                      {designStyle === 'google' && <CheckIcon size={14} />}
                     </div>
-                    <div className="style-card-desc">清爽纯平多级色阶 · 24px 大圆角 · 胶囊控件</div>
+                    <div className="style-card-desc">清爽纯平多级色阶 · 胶囊控件</div>
                   </button>
                 </div>
               </div>
@@ -186,14 +240,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   主题强调色
                 </div>
                 <div className="accent-card-grid">
-                  {isEditorial
-                    ? CLAUDE_ACCENTS.map((a) => {
-                        const active = claudeAccent === a.id;
+                  {designStyle === 'liquid-glass'
+                    ? LIQUID_ACCENTS.map((a) => {
+                        const active = liquidAccent === a.id;
                         return (
                           <button
                             key={a.id}
                             className={`accent-choice ${active ? 'active' : ''}`}
-                            onClick={() => onClaudeAccentChange(a.id)}
+                            onClick={() => onLiquidAccentChange(a.id)}
                           >
                             <span className="accent-choice-dot" style={{ backgroundColor: a.hex }}>
                               {active && <CheckIcon size={13} />}
@@ -205,24 +259,43 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           </button>
                         );
                       })
-                    : GOOGLE_ACCENTS.map((a) => {
-                        const active = googleAccent === a.id;
-                        return (
-                          <button
-                            key={a.id}
-                            className={`accent-choice ${active ? 'active' : ''}`}
-                            onClick={() => onGoogleAccentChange(a.id)}
-                          >
-                            <span className="accent-choice-dot" style={{ backgroundColor: a.hex }}>
-                              {active && <CheckIcon size={13} />}
-                            </span>
-                            <div style={{ textAlign: 'left' }}>
-                              <div className="accent-choice-name">{a.label}</div>
-                              <div className="accent-choice-desc">{a.desc}</div>
-                            </div>
-                          </button>
-                        );
-                      })}
+                    : isEditorial
+                      ? CLAUDE_ACCENTS.map((a) => {
+                          const active = claudeAccent === a.id;
+                          return (
+                            <button
+                              key={a.id}
+                              className={`accent-choice ${active ? 'active' : ''}`}
+                              onClick={() => onClaudeAccentChange(a.id)}
+                            >
+                              <span className="accent-choice-dot" style={{ backgroundColor: a.hex }}>
+                                {active && <CheckIcon size={13} />}
+                              </span>
+                              <div style={{ textAlign: 'left' }}>
+                                <div className="accent-choice-name">{a.label}</div>
+                                <div className="accent-choice-desc">{a.desc}</div>
+                              </div>
+                            </button>
+                          );
+                        })
+                      : GOOGLE_ACCENTS.map((a) => {
+                          const active = googleAccent === a.id;
+                          return (
+                            <button
+                              key={a.id}
+                              className={`accent-choice ${active ? 'active' : ''}`}
+                              onClick={() => onGoogleAccentChange(a.id)}
+                            >
+                              <span className="accent-choice-dot" style={{ backgroundColor: a.hex }}>
+                                {active && <CheckIcon size={13} />}
+                              </span>
+                              <div style={{ textAlign: 'left' }}>
+                                <div className="accent-choice-name">{a.label}</div>
+                                <div className="accent-choice-desc">{a.desc}</div>
+                              </div>
+                            </button>
+                          );
+                        })}
                 </div>
               </div>
 
@@ -231,7 +304,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <div>
                   <div className="setting-label">明暗外观</div>
                   <div className="setting-desc">
-                    {isEditorial ? '浅色为暖羊皮纸，深色为暖黑曜石' : '浅色适合明亮会议室，深色适合关灯投影'}
+                    {designStyle === 'liquid-glass'
+                      ? '浅色为纯白透亮玻璃，深色为深空夜幕玻璃'
+                      : isEditorial
+                        ? '浅色为暖羊皮纸，深色为暖黑曜石'
+                        : '浅色适合明亮会议室，深色适合关灯投影'}
                   </div>
                 </div>
                 <div className="seg-control seg-control-2" role="radiogroup" aria-label="明暗外观">
@@ -241,7 +318,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     className={`seg-btn ${colorMode === 'light' ? 'active' : ''}`}
                     onClick={() => onColorModeChange('light')}
                   >
-                    <SunIcon size={16} />
+                    <SunIcon size={15} />
                     浅色
                   </button>
                   <button
@@ -250,7 +327,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     className={`seg-btn ${colorMode === 'dark' ? 'active' : ''}`}
                     onClick={() => onColorModeChange('dark')}
                   >
-                    <MoonIcon size={16} />
+                    <MoonIcon size={15} />
                     深色
                   </button>
                 </div>
@@ -258,7 +335,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </SpotlightCard>
 
             {/* Single-NIC Engine Tuning & IT Diagnostics Card */}
-            <SpotlightCard className="panel-card" style={{ gap: 14 }}>
+            <SpotlightCard className="panel-card lg-surface" style={{ gap: 14 }}>
               <div className="setting-row" style={{ minHeight: 42 }}>
                 <div>
                   <div className="setting-label">单网卡连传热态保活</div>
@@ -283,24 +360,44 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               <div
-                className="setting-row"
-                style={{ minHeight: 36, borderTop: '1px solid var(--ui-outline-variant)', paddingTop: 12 }}
+                style={{
+                  borderTop: '1px solid var(--ui-outline-variant)',
+                  paddingTop: 12,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
               >
-                <div className="setting-desc" style={{ marginTop: 0 }}>
+                <div className="setting-desc" style={{ marginTop: 0, wordBreak: 'break-all' }}>
                   {runtimeDiag
                     ? runtimeDiag.engineDetected
                       ? `引擎就绪：${runtimeDiag.enginePath ?? 'nekodrop-engine.exe'}`
-                      : '未检测到 nekodrop-engine.exe（可运行 fetch-nekodrop-engine.ps1）'
-                    : '界面字体：Noto Sans SC Variable · 图标：STIX Two Text（均 SIL OFL 1.1）'}
+                      : '未检测到 nekodrop-engine.exe（请安装 nekodrop 3.7.2）'
+                    : '字体：Noto Sans SC Variable · 图标：STIX Two Text（均 SIL OFL 1.1）'}
                 </div>
-                <button
-                  className={`ui-btn ui-btn-compact copy-morph-btn ${copiedDiag ? 'ui-btn-tonal copied' : 'ui-btn-surface'}`}
-                  style={{ minHeight: 38, padding: '0 12px', fontSize: 13 }}
-                  onClick={handleCopyDiagnostics}
-                >
-                  {copiedDiag ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
-                  {copiedDiag ? '已复制诊断' : '复制诊断'}
-                </button>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    className="ui-btn ui-btn-surface ui-btn-compact"
+                    onClick={onOpenSessionFolder}
+                  >
+                    <FolderIcon size={14} />
+                    打开接收文件夹
+                  </button>
+                  <button
+                    className="ui-btn ui-btn-surface ui-btn-compact"
+                    onClick={onRestartEngines}
+                  >
+                    <RadioIcon size={14} />
+                    重启底层引擎
+                  </button>
+                  <button
+                    className={`ui-btn ui-btn-compact copy-morph-btn ${copiedDiag ? 'ui-btn-tonal copied' : 'ui-btn-surface'}`}
+                    onClick={handleCopyDiagnostics}
+                  >
+                    {copiedDiag ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
+                    {copiedDiag ? '已复制诊断' : '复制诊断'}
+                  </button>
+                </div>
               </div>
             </SpotlightCard>
           </section>
@@ -308,20 +405,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {/* Right Column: Meeting Room Identity & Privacy Guardrails */}
           <section className="col-section">
             <div className="section-header">
-              <h2 className="section-title">会议室名称与防误发设置</h2>
+              <h2 className="section-title">会议室名称与接收策略</h2>
               <span className="ui-chip">
-                <ShieldIcon size={14} />
-                已拦截隔壁：{blockedCount} 次
+                <ShieldIcon size={13} />
+                已拦截：{blockedCount}
               </span>
             </div>
 
-            <SpotlightCard className="panel-card">
-              {/* Board Name Input (Sole unified entry point for changing meeting room name) */}
+            <SpotlightCard className="panel-card lg-surface">
+              {/* Board Name Input */}
               <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 10 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 10, flexWrap: 'wrap' }}>
                   <span className="setting-label">会议室大屏名称</span>
-                  <span style={{ fontSize: 12.5, color: 'var(--ui-supporting)' }}>
-                    修改后实时同步至苹果隔空投送与小米互传显示名
+                  <span style={{ fontSize: 12, color: 'var(--ui-supporting)' }}>
+                    修改后实时同步至隔空投送显示名
                   </span>
                 </div>
                 <input
@@ -333,12 +430,27 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 />
               </div>
 
-              {/* 2x2 Ergonomic Touch Switch Matrix */}
+              {/* Ergonomic Touch Switch Matrix */}
               <div className="toggle-grid-2x2">
                 <div className="toggle-tile">
                   <div style={{ minWidth: 0 }}>
-                    <div className="setting-label" style={{ fontSize: 15 }}>会议免打扰</div>
-                    <div className="setting-desc" style={{ fontSize: 12.5 }}>汇报时暂停一切来件</div>
+                    <div className="setting-label" style={{ fontSize: 14.5 }}>会议自动接收</div>
+                    <div className="setting-desc" style={{ fontSize: 12 }}>免点确认 · 传完直接弹窗</div>
+                  </div>
+                  <button
+                    role="switch"
+                    aria-checked={autoAccept}
+                    className={`ui-switch ${autoAccept ? 'on' : ''}`}
+                    onClick={() => onAutoAcceptChange(!autoAccept)}
+                  >
+                    <span className="ui-switch-thumb">{autoAccept && !isEditorial && <CheckIcon size={12} />}</span>
+                  </button>
+                </div>
+
+                <div className="toggle-tile">
+                  <div style={{ minWidth: 0 }}>
+                    <div className="setting-label" style={{ fontSize: 14.5 }}>会议免打扰</div>
+                    <div className="setting-desc" style={{ fontSize: 12 }}>汇报时暂停一切来件</div>
                   </div>
                   <button
                     role="switch"
@@ -352,8 +464,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
                 <div className="toggle-tile">
                   <div style={{ minWidth: 0 }}>
-                    <div className="setting-label" style={{ fontSize: 15 }}>收件成功动效</div>
-                    <div className="setting-desc" style={{ fontSize: 12.5 }}>全程静音 · 界面动效提示</div>
+                    <div className="setting-label" style={{ fontSize: 14.5 }}>边缘流光与粒子动效</div>
+                    <div className="setting-desc" style={{ fontSize: 12 }}>静默展示进度与汇聚特效</div>
                   </div>
                   <button
                     role="switch"
@@ -367,25 +479,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
                 <div className="toggle-tile">
                   <div style={{ minWidth: 0 }}>
-                    <div className="setting-label" style={{ fontSize: 15 }}>确认即全屏演示</div>
-                    <div className="setting-desc" style={{ fontSize: 12.5 }}>审稿会收件自动上台</div>
-                  </div>
-                  <button
-                    role="switch"
-                    aria-checked={autoPresentOnApprove}
-                    className={`ui-switch ${autoPresentOnApprove ? 'on' : ''}`}
-                    onClick={() => onAutoPresentOnApproveChange(!autoPresentOnApprove)}
-                  >
-                    <span className="ui-switch-thumb">
-                      {autoPresentOnApprove && !isEditorial && <CheckIcon size={12} />}
-                    </span>
-                  </button>
-                </div>
-
-                <div className="toggle-tile">
-                  <div style={{ minWidth: 0 }}>
-                    <div className="setting-label" style={{ fontSize: 15 }}>开机自启悬浮窗</div>
-                    <div className="setting-desc" style={{ fontSize: 12.5 }}>一体机开机角落待命</div>
+                    <div className="setting-label" style={{ fontSize: 14.5 }}>开机自启悬浮窗</div>
+                    <div className="setting-desc" style={{ fontSize: 12 }}>一体机开机角落待命</div>
                   </div>
                   <button
                     role="switch"
@@ -400,12 +495,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
               </div>
 
-              {/* Distance Range Filter (Direct distance labels, no jargon) */}
+              {/* Distance Range Filter */}
               <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 10 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 8, flexWrap: 'wrap' }}>
                   <span className="setting-label">接收距离范围</span>
-                  <span style={{ fontSize: 13.5, color: 'var(--ui-supporting)', fontVariantNumeric: 'tabular-nums' }}>
-                    当前：{RSSI_THRESHOLDS[rssiPreset].label} · {RSSI_THRESHOLDS[rssiPreset].desc}
+                  <span style={{ fontSize: 12.5, color: 'var(--ui-supporting)', fontVariantNumeric: 'tabular-nums' }}>
+                    {RSSI_THRESHOLDS[rssiPreset].label} · {RSSI_THRESHOLDS[rssiPreset].desc}
                   </span>
                 </div>
                 <div className="seg-control" role="radiogroup" aria-label="接收距离范围">
@@ -431,7 +526,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div className="setting-row">
                 <div>
                   <div className="setting-label">无人操作自动清空</div>
-                  <div className="setting-desc">超过设定时间无操作后自动粉碎全部会议临时文件</div>
+                  <div className="setting-desc">超时无操作自动粉碎临时会议文件</div>
                 </div>
                 <div className="seg-control seg-control-3" role="radiogroup" aria-label="无人操作自动清空时长">
                   {[30, 60, 120].map((mins) => {
@@ -450,40 +545,45 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   })}
                 </div>
               </div>
-            </SpotlightCard>
 
-            {/* Privacy & Zero-Cloud Architecture Card */}
-            <SpotlightCard className="panel-card" style={{ gap: 12 }}>
-              <div className="setting-row" style={{ minHeight: 34 }}>
+              {/* Keep autoPresentOnApprove accessible cleanly */}
+              <div
+                className="setting-row"
+                style={{ minHeight: 38, borderTop: '1px solid var(--ui-outline-variant)', paddingTop: 10 }}
+              >
                 <div>
-                  <div className="setting-label">会议室隐私安全保障</div>
-                  <div className="setting-desc">全程离线点对点传输，绝不经由公司内网或任何第三方云端服务器</div>
+                  <div className="setting-label" style={{ fontSize: 14.5 }}>手动确认时默认全屏演示</div>
+                  <div className="setting-desc" style={{ fontSize: 12 }}>关闭动效时确认收件直接全屏上台</div>
                 </div>
-                <span className="ui-chip ui-chip-primary">零云端架构</span>
-              </div>
-              <div className="guard-pills" style={{ borderTop: '1px solid var(--ui-outline-variant)', paddingTop: 10 }}>
-                <span className="ui-chip">来件确认前隐藏原图缩略图</span>
-                <span className="ui-chip">独立会话目录隔离</span>
-                <span className="ui-chip">路径穿越防御已启用</span>
+                <button
+                  role="switch"
+                  aria-checked={autoPresentOnApprove}
+                  className={`ui-switch ${autoPresentOnApprove ? 'on' : ''}`}
+                  onClick={() => onAutoPresentOnApproveChange(!autoPresentOnApprove)}
+                >
+                  <span className="ui-switch-thumb">
+                    {autoPresentOnApprove && !isEditorial && <CheckIcon size={12} />}
+                  </span>
+                </button>
               </div>
             </SpotlightCard>
           </section>
         </main>
 
-        {/* Bottom Ergonomic Touch Footer for Standing Presenters */}
+        {/* Bottom Ergonomic Touch Footer */}
         <footer className="bottom-dock">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <button className="ui-btn ui-btn-surface" onClick={onResetDefaults}>
-              恢复默认外观与围栏
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <button className="ui-btn ui-btn-surface ui-btn-compact" onClick={onResetDefaults}>
+              恢复默认
             </button>
-            <button className="ui-btn ui-btn-tonal" onClick={onOpenAudioTest}>
-              <VolumeIcon />
-              设备音频与音量测试
+            <button className="ui-btn ui-btn-tonal ui-btn-compact" onClick={onOpenAudioTest}>
+              <VolumeIcon size={15} />
+              音响测试
             </button>
           </div>
-          <button className="ui-btn ui-btn-filled" onClick={onBack}>
-            <ArrowLeftIcon />
-            完成并返回大屏首页
+          <button className="ui-btn ui-btn-filled ui-btn-compact" onClick={onBack}>
+            <ArrowLeftIcon size={15} />
+            完成并返回
           </button>
         </footer>
       </div>

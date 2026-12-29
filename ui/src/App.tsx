@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-only
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CheckIcon,
   CloseIcon,
   CollapseIcon,
+  CopyIcon,
   ExternalOpenIcon,
   FlaskIcon,
   FolderIcon,
   GuideIcon,
   MeepBadge,
+  MoonIcon,
   NoteIcon,
   PinIcon,
   PlayIcon,
@@ -15,11 +18,13 @@ import {
   SendIcon,
   SettingsIcon,
   ShieldIcon,
+  SunIcon,
   TrashIcon,
   UploadIcon,
   VolumeIcon,
 } from './components/MeepMark';
-import { ShinyBadge, SlidingNumber, SpotlightCard } from './components/MotionPrimitives';
+import { SlidingNumber } from './components/MotionPrimitives';
+import { RadarStage } from './components/RadarStage';
 import { GlowStage, TransferGlowOverlay } from './components/TransferGlowOverlay';
 import { ReceivedActionDialog } from './components/ReceivedActionDialog';
 import type {
@@ -27,8 +32,24 @@ import type {
   ColorMode,
   DesignStyle,
   GoogleAccent,
+  LiquidAccent,
   RuntimeDiagnostics,
 } from './components/SettingsView';
+import { invokeDesktop, isTauriRuntime } from './lib/bridge';
+import {
+  BoardFile,
+  CoordinatorLog,
+  DiscoveredPeer,
+  FileCategory,
+  NicPhase,
+  RSSI_THRESHOLDS,
+  RssiPreset,
+  TransferProtocol,
+  TransferRequest,
+  categoryOf,
+  formatBytes,
+  protocolBadgeLabel,
+} from './lib/types';
 
 const SettingsView = lazy(() =>
   import('./components/SettingsView').then((m) => ({ default: m.SettingsView })),
@@ -48,36 +69,8 @@ const GuestGuideDialog = lazy(() =>
 const AudioTestDialog = lazy(() =>
   import('./components/AudioTestDialog').then((m) => ({ default: m.AudioTestDialog })),
 );
-import { invokeDesktop, isTauriRuntime } from './lib/bridge';
-import {
-  BoardFile,
-  CoordinatorLog,
-  FileCategory,
-  NicPhase,
-  RSSI_THRESHOLDS,
-  RssiPreset,
-  TransferProtocol,
-  TransferRequest,
-  categoryOf,
-  formatBytes,
-  protocolBadgeLabel,
-} from './lib/types';
 
-type PolledEngineEvent =
-  | { kind: 'asked'; request: TransferRequest }
-  | { kind: 'progress'; transferId: string; done: number; total: number | null }
-  | { kind: 'stored'; transferId: string; files: BoardFile[] }
-  | { kind: 'lost'; transferId: string; reason: string }
-  | { kind: 'log'; level: 'info' | 'warn' | 'success'; message: string };
-
-interface GlowMeta {
-  senderName: string;
-  fileNames: string[];
-  fileCategory: FileCategory;
-  protocol: TransferProtocol;
-}
-
-const STORAGE_KEY = 'meepsend_board_prefs_v2';
+const STORAGE_KEY = 'meepsend_board_prefs_v3';
 
 type CategoryFilter = 'all' | 'presentation' | 'doc-note' | 'image';
 
@@ -88,12 +81,39 @@ interface ReceiveToastState {
   targetFileId?: string;
 }
 
+type PolledEngineEvent =
+  | { kind: 'asked'; request: TransferRequest }
+  | { kind: 'autoAccepted'; request: TransferRequest }
+  | { kind: 'progress'; transferId: string; done: number; total: number | null }
+  | { kind: 'stored'; transferId: string; files: BoardFile[] }
+  | { kind: 'lost'; transferId: string; reason: string }
+  | { kind: 'peerFound'; peer: DiscoveredPeer }
+  | { kind: 'peerGone'; id: string }
+  | {
+      kind: 'sendState';
+      transferId: string;
+      state: string;
+      done: number;
+      total: number | null;
+      reason: string | null;
+    }
+  | { kind: 'log'; level: 'info' | 'warn' | 'success'; message: string };
+
+interface GlowMeta {
+  senderName: string;
+  fileNames: string[];
+  fileCategory: FileCategory;
+  protocol: TransferProtocol;
+}
+
 interface SavedPrefs {
   designStyle: DesignStyle;
+  liquidAccent: LiquidAccent;
   claudeAccent: ClaudeAccent;
   googleAccent: GoogleAccent;
   colorMode: ColorMode;
   boardName: string;
+  autoAccept: boolean;
   rssiPreset: RssiPreset;
   autoPurgeMins: number;
   idleKeepaliveSecs: number;
@@ -102,10 +122,40 @@ interface SavedPrefs {
   launchMinimizedOnBoot: boolean;
 }
 
+interface PickedLocalFile {
+  path: string;
+  name: string;
+  sizeBytes: number;
+}
+
+function formatSpeed(bytesPerSec: number): string {
+  if (!Number.isFinite(bytesPerSec) || bytesPerSec <= 0) return '';
+  if (bytesPerSec >= 1024 * 1024) return `${(bytesPerSec / (1024 * 1024)).toFixed(1)} MB/s`;
+  if (bytesPerSec >= 1024) return `${Math.round(bytesPerSec / 1024)} KB/s`;
+  return `${Math.round(bytesPerSec)} B/s`;
+}
+
 function loadPrefs(): Partial<SavedPrefs> {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY) ?? window.localStorage.getItem('meepsend_board_prefs_v1');
-    return raw ? (JSON.parse(raw) as Partial<SavedPrefs>) : {};
+    const rawV3 = window.localStorage.getItem(STORAGE_KEY);
+    if (rawV3) return JSON.parse(rawV3) as Partial<SavedPrefs>;
+    // Smoothly migrate saved board name & meeting guardrails from v2/v1 while adopting Liquid Glass pure-white default
+    const legacy =
+      window.localStorage.getItem('meepsend_board_prefs_v2') ??
+      window.localStorage.getItem('meepsend_board_prefs_v1');
+    if (legacy) {
+      const prev = JSON.parse(legacy) as Partial<SavedPrefs>;
+      return {
+        boardName: prev.boardName,
+        rssiPreset: prev.rssiPreset,
+        autoPurgeMins: prev.autoPurgeMins,
+        idleKeepaliveSecs: prev.idleKeepaliveSecs,
+        receiveAnimEnabled: prev.receiveAnimEnabled,
+        autoPresentOnApprove: prev.autoPresentOnApprove,
+        launchMinimizedOnBoot: prev.launchMinimizedOnBoot,
+      };
+    }
+    return {};
   } catch {
     return {};
   }
@@ -121,30 +171,30 @@ function nowTimeLabel(): string {
   return new Date().toLocaleTimeString('zh-CN', { hour12: false });
 }
 
-const PHASE_COPY: Record<NicPhase, { title: string; sub: string; busy: boolean }> = {
+const PHASE_COPY: Record<NicPhase, { title: string; short: string; busy: boolean }> = {
   'idle-windows-owned': {
-    title: '单网卡就绪 · Windows 原厂驱动待命',
-    sub: '小米互传 (MTA v1) 零延迟秒连 · 收到苹果蓝牙唤醒时自动瞬时切入 AirDrop',
+    title: '单网卡待命 · 苹果/小米随时可传',
+    short: '已就绪',
     busy: false,
   },
   'acquiring-air-drop': {
-    title: '正在切换通道 · 唤醒 Apple AirDrop',
-    sub: '已暂停 MTA v1 新连接，等待 NekoDropService 接管无线网卡...',
+    title: '正在唤醒 Apple AirDrop 通道...',
+    short: '切卡中',
     busy: true,
   },
   'active-air-drop': {
     title: 'Apple AirDrop 离线直传中',
-    sub: '无需路由器 · 传输完成后自动归还 Windows 原厂驱动',
+    short: '接收中',
     busy: true,
   },
   'active-mta-v1': {
     title: '小米互传 (MTA v1) 离线直传中',
-    sub: '直连临时 DIRECT-* 热点 · 无需路由器与小米账号',
+    short: '互传中',
     busy: true,
   },
   'releasing-to-windows': {
-    title: 'AirDrop 已完成 · 正在归还网卡',
-    sub: '网卡归还 Windows 后将自动续跑排队任务',
+    title: '传输完成 · 正在归还无线网卡',
+    short: '归还中',
     busy: true,
   },
 };
@@ -153,13 +203,15 @@ export default function App() {
   const initial = useMemo(() => loadPrefs(), []);
 
   const [activeView, setActiveView] = useState<'home' | 'settings'>('home');
-  const [designStyle, setDesignStyle] = useState<DesignStyle>(initial.designStyle ?? 'claude');
+  const [designStyle, setDesignStyle] = useState<DesignStyle>(initial.designStyle ?? 'liquid-glass');
+  const [liquidAccent, setLiquidAccent] = useState<LiquidAccent>(initial.liquidAccent ?? 'crystal-blue');
   const [claudeAccent, setClaudeAccent] = useState<ClaudeAccent>(initial.claudeAccent ?? 'cosmic');
   const [googleAccent, setGoogleAccent] = useState<GoogleAccent>(initial.googleAccent ?? 'google-blue');
   const [colorMode, setColorMode] = useState<ColorMode>(initial.colorMode ?? 'light');
 
   const [boardName, setBoardName] = useState(initial.boardName ?? '3楼 · 创新大会议室');
   const [collapsedDock, setCollapsedDock] = useState(initial.launchMinimizedOnBoot ?? false);
+  const [showStatusMenu, setShowStatusMenu] = useState(false);
   const [showSimulator, setShowSimulator] = useState(false);
   const [showGuestGuide, setShowGuestGuide] = useState(false);
   const [showQuickNote, setShowQuickNote] = useState(false);
@@ -171,6 +223,7 @@ export default function App() {
   const [freshFileIds, setFreshFileIds] = useState<string[]>([]);
 
   const [doNotDisturb, setDoNotDisturb] = useState(false);
+  const [autoAccept, setAutoAccept] = useState(initial.autoAccept ?? false);
   const [receiveAnimEnabled, setReceiveAnimEnabled] = useState(initial.receiveAnimEnabled ?? true);
   const [autoPresentOnApprove, setAutoPresentOnApprove] = useState(initial.autoPresentOnApprove ?? false);
   const [launchMinimizedOnBoot, setLaunchMinimizedOnBoot] = useState(initial.launchMinimizedOnBoot ?? false);
@@ -182,11 +235,15 @@ export default function App() {
   const [nicPhase, setNicPhase] = useState<NicPhase>('idle-windows-owned');
   const [activeTransfer, setActiveTransfer] = useState<TransferRequest | null>(null);
   const [transferProgress, setTransferProgress] = useState(0);
+  const [transferSpeedLabel, setTransferSpeedLabel] = useState('');
   const [pendingQueue, setPendingQueue] = useState<TransferRequest[]>([]);
   const [awaitingApproval, setAwaitingApproval] = useState<TransferRequest[]>([]);
   const [files, setFiles] = useState<BoardFile[]>([]);
   const [presentingFileId, setPresentingFileId] = useState<string | null>(null);
   const [runtimeDiag, setRuntimeDiag] = useState<RuntimeDiagnostics | null>(null);
+  const [lookingPeers, setLookingPeers] = useState(false);
+  const [discoveredPeers, setDiscoveredPeers] = useState<DiscoveredPeer[]>([]);
+
   const [glowStage, setGlowStage] = useState<GlowStage>('idle');
   const [glowMeta, setGlowMeta] = useState<GlowMeta>({
     senderName: '',
@@ -200,13 +257,14 @@ export default function App() {
       id: 'init-1',
       time: nowTimeLabel(),
       level: 'success',
-      text: 'MeepSend 单网卡协调器已就绪：已强制 NekoDropService 为 On-Demand + QuickRelease。',
+      text: 'MeepSend Liquid Glass 极简引擎已就绪：单网卡按需模式待命中。',
     },
   ]);
 
   const queueRef = useRef<TransferRequest[]>([]);
   const phaseRef = useRef<NicPhase>('idle-windows-owned');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const statusMenuRef = useRef<HTMLDivElement | null>(null);
   const dragCounterRef = useRef(0);
   const blobUrlsRef = useRef<Set<string>>(new Set());
   const timersRef = useRef<Set<number>>(new Set());
@@ -217,8 +275,10 @@ export default function App() {
   const pendingModalFilesRef = useRef<BoardFile[]>([]);
   const activeRealTransferRef = useRef<TransferRequest | null>(null);
   const receiveOfferRef = useRef<(req: TransferRequest) => void>(() => {});
+  const speedTrackerRef = useRef<{ bytes: number; timeMs: number }>({ bytes: 0, timeMs: 0 });
 
-  const activeAccent = designStyle === 'claude' ? claudeAccent : googleAccent;
+  const activeAccent =
+    designStyle === 'liquid-glass' ? liquidAccent : designStyle === 'claude' ? claudeAccent : googleAccent;
   const isEditorial = designStyle === 'claude';
 
   // Clean up any leaked timers and blob object URLs on unmount
@@ -238,16 +298,30 @@ export default function App() {
     };
   }, []);
 
-  // Debounced preference persistence (avoids synchronous storage writes on every keystroke)
+  // Close top status popover when tapping outside
+  useEffect(() => {
+    if (!showStatusMenu) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (statusMenuRef.current && !statusMenuRef.current.contains(e.target as Node)) {
+        setShowStatusMenu(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, [showStatusMenu]);
+
+  // Debounced preference persistence
   useEffect(() => {
     const id = window.setTimeout(() => {
       try {
         const payload: SavedPrefs = {
           designStyle,
+          liquidAccent,
           claudeAccent,
           googleAccent,
           colorMode,
           boardName,
+          autoAccept,
           rssiPreset,
           autoPurgeMins,
           idleKeepaliveSecs,
@@ -263,10 +337,12 @@ export default function App() {
     return () => window.clearTimeout(id);
   }, [
     designStyle,
+    liquidAccent,
     claudeAccent,
     googleAccent,
     colorMode,
     boardName,
+    autoAccept,
     rssiPreset,
     autoPurgeMins,
     idleKeepaliveSecs,
@@ -325,24 +401,24 @@ export default function App() {
     };
   }, [files.length, autoPurgeMins, pushLog]);
 
-  // Global Escape shortcut to dismiss active lightweight modal dialogs
+  // Global Escape shortcut for overlays
   useEffect(() => {
-    if (!showAudioTest && !showGuestGuide && !showQuickNote && !relayTargetFile) return;
+    if (!showAudioTest && !showGuestGuide && !showQuickNote && !relayTargetFile && !showStatusMenu) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (showAudioTest) setShowAudioTest(false);
+      if (showStatusMenu) setShowStatusMenu(false);
+      else if (showAudioTest) setShowAudioTest(false);
       else if (showGuestGuide) setShowGuestGuide(false);
       else if (showQuickNote) setShowQuickNote(false);
       else if (relayTargetFile) setRelayTargetFile(null);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showAudioTest, showGuestGuide, showQuickNote, relayTargetFile]);
+  }, [showAudioTest, showGuestGuide, showQuickNote, relayTargetFile, showStatusMenu]);
 
   const triggerReceiveFeedback = useCallback(
     (title: string, detail: string, newIds: string[] = [], targetFileId?: string) => {
       lastActivityRef.current = Date.now();
-      if (!receiveAnimEnabled) return;
       setReceiveToast({
         id: `toast-${Date.now()}`,
         title,
@@ -353,7 +429,7 @@ export default function App() {
       toastTimerRef.current = window.setTimeout(() => {
         setReceiveToast(null);
         toastTimerRef.current = null;
-      }, 3800);
+      }, 3400);
 
       if (newIds.length > 0) {
         setFreshFileIds(newIds);
@@ -361,19 +437,20 @@ export default function App() {
         freshTimerRef.current = window.setTimeout(() => {
           setFreshFileIds([]);
           freshTimerRef.current = null;
-        }, 2600);
+        }, 2400);
       }
     },
-    [receiveAnimEnabled],
+    [],
   );
 
+  // Sync persisted meeting-board settings down to Rust host and auto-launch engines on startup
   useEffect(() => {
     if (!isTauriRuntime()) return;
     let cancelled = false;
 
     const bootstrapDesktop = async () => {
-      // Sync persisted meeting-board settings down to the Rust host before spawning workers.
       if (initial.boardName) await invokeDesktop('set_board_name', { name: initial.boardName });
+      if (initial.autoAccept !== undefined) await invokeDesktop('set_auto_accept', { enabled: initial.autoAccept });
       if (initial.rssiPreset) await invokeDesktop('set_rssi_preset', { preset: initial.rssiPreset });
       if (initial.idleKeepaliveSecs) {
         await invokeDesktop('set_idle_seconds', { seconds: initial.idleKeepaliveSecs });
@@ -393,7 +470,7 @@ export default function App() {
           if (refreshed && !cancelled) setRuntimeDiag(refreshed);
         }
       } else {
-        pushLog('warn', '未检测到 nekodrop-engine.exe：请安装 nekodrop 或运行 scripts\\fetch-nekodrop-engine.ps1。');
+        pushLog('warn', '未检测到 nekodrop-engine.exe：请先安装 nekodrop 3.7.2。');
       }
     };
 
@@ -401,7 +478,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [initial.boardName, initial.idleKeepaliveSecs, initial.rssiPreset, pushLog]);
+  }, [initial.autoAccept, initial.boardName, initial.idleKeepaliveSecs, initial.rssiPreset, pushLog]);
 
   const updatePhase = useCallback((next: NicPhase) => {
     phaseRef.current = next;
@@ -418,12 +495,7 @@ export default function App() {
   }, []);
 
   const completeInboundArrival = useCallback(
-    (
-      arrivedFiles: BoardFile[],
-      senderName: string,
-      protocol: TransferProtocol,
-      autoPresent: boolean,
-    ) => {
+    (arrivedFiles: BoardFile[], senderName: string, protocol: TransferProtocol, autoPresent: boolean) => {
       if (arrivedFiles.length === 0) return;
       const newIds = arrivedFiles.map((f) => f.id);
       setFiles((prev) => [...arrivedFiles, ...prev]);
@@ -432,7 +504,7 @@ export default function App() {
       freshTimerRef.current = window.setTimeout(() => {
         setFreshFileIds([]);
         freshTimerRef.current = null;
-      }, 2600);
+      }, 2400);
       lastActivityRef.current = Date.now();
 
       pushLog('success', `已安全接收来自 ${senderName} 的 ${arrivedFiles.map((f) => f.name).join(', ')}`);
@@ -459,7 +531,7 @@ export default function App() {
     [pushLog, receiveAnimEnabled],
   );
 
-  // Poll live backend events (`asked` / `progress` / `stored` / `lost` / `log`) from `nekodrop-engine.exe`
+  // Poll live backend events from `nekodrop-engine.exe`
   useEffect(() => {
     if (!isTauriRuntime()) return;
     let alive = true;
@@ -475,7 +547,33 @@ export default function App() {
         for (const ev of events) {
           if (ev.kind === 'asked') {
             receiveOfferRef.current(ev.request);
+          } else if (ev.kind === 'autoAccepted') {
+            activeRealTransferRef.current = ev.request;
+            setActiveTransfer(ev.request);
+            setTransferProgress(10);
+            updatePhase('active-air-drop');
+            if (receiveAnimEnabled) {
+              setGlowMeta({
+                senderName: ev.request.peerName,
+                fileNames: ev.request.fileNames,
+                fileCategory: categoryOf(ev.request.fileNames[0] ?? ''),
+                protocol: ev.request.protocol,
+              });
+              setGlowStage('receiving');
+            }
+            pushLog('info', `自动接收已放行：${ev.request.peerName} · ${ev.request.fileNames.join('、')}`);
           } else if (ev.kind === 'progress') {
+            const now = performance.now();
+            const prevTrack = speedTrackerRef.current;
+            if (prevTrack.timeMs > 0 && ev.done > prevTrack.bytes) {
+              const dtSec = (now - prevTrack.timeMs) / 1000;
+              if (dtSec >= 0.15) {
+                setTransferSpeedLabel(formatSpeed((ev.done - prevTrack.bytes) / dtSec));
+                speedTrackerRef.current = { bytes: ev.done, timeMs: now };
+              }
+            } else if (prevTrack.timeMs === 0) {
+              speedTrackerRef.current = { bytes: ev.done, timeMs: now };
+            }
             const pct =
               ev.total && ev.total > 0
                 ? Math.min(99, Math.max(8, Math.round((ev.done / ev.total) * 100)))
@@ -485,6 +583,8 @@ export default function App() {
               setGlowStage((stage) => (stage === 'converging' ? stage : 'receiving'));
             }
           } else if (ev.kind === 'stored') {
+            speedTrackerRef.current = { bytes: 0, timeMs: 0 };
+            setTransferSpeedLabel('');
             const normalized: BoardFile[] = ev.files.map((f) => ({
               ...f,
               category: categoryOf(f.name),
@@ -507,6 +607,21 @@ export default function App() {
             setAwaitingApproval((prev) => prev.filter((item) => item.id !== ev.transferId));
             setGlowStage('idle');
             pushLog('warn', `传输中断或已取消：${ev.reason}`);
+          } else if (ev.kind === 'peerFound') {
+            setDiscoveredPeers((prev) =>
+              prev.some((p) => p.id === ev.peer.id)
+                ? prev.map((p) => (p.id === ev.peer.id ? ev.peer : p))
+                : [...prev, ev.peer],
+            );
+          } else if (ev.kind === 'peerGone') {
+            setDiscoveredPeers((prev) => prev.filter((p) => p.id !== ev.id));
+          } else if (ev.kind === 'sendState') {
+            if (ev.state === 'sent' || ev.state === 'done') {
+              triggerReceiveFeedback('文件已离线发出', '对方设备已成功接收');
+              pushLog('success', '已通过 AirDrop 离线发出文件');
+            } else if (ev.state === 'failed' || ev.state === 'declined') {
+              pushLog('warn', `发送未完成：${ev.reason ?? ev.state}`);
+            }
           } else if (ev.kind === 'log') {
             pushLog(ev.level, ev.message);
           }
@@ -518,13 +633,13 @@ export default function App() {
 
     const timerId = window.setInterval(() => {
       void tick();
-    }, 320);
+    }, 300);
 
     return () => {
       alive = false;
       window.clearInterval(timerId);
     };
-  }, [completeInboundArrival, pushLog, receiveAnimEnabled, updatePhase]);
+  }, [completeInboundArrival, pushLog, receiveAnimEnabled, triggerReceiveFeedback, updatePhase]);
 
   const runNextFromQueue = useCallback(() => {
     const next = queueRef.current.shift();
@@ -553,7 +668,7 @@ export default function App() {
         setGlowStage('receiving');
       }
 
-      // Real desktop transfer driven by `nekodrop-engine.exe` stdout progress & stored events
+      // Real desktop transfer driven by `nekodrop-engine.exe`
       if (isTauriRuntime() && (req.id.startsWith('airdrop:') || req.id.startsWith('mtav1:'))) {
         activeRealTransferRef.current = req;
         updatePhase(req.protocol === 'air-drop' ? 'active-air-drop' : 'active-mta-v1');
@@ -571,13 +686,15 @@ export default function App() {
           `开始${req.direction === 'inbound' ? '接收' : '跨生态发出'} [${req.protocol === 'air-drop' ? 'AirDrop' : '小米 MTA v1'}] ${req.peerName}: ${req.fileNames.join(', ')}`,
         );
 
-        let pct = 14;
+        let pct = 12;
+        setTransferSpeedLabel(formatSpeed(req.totalBytes / 1.55));
         const timer = window.setInterval(() => {
-          pct += 18;
+          pct += 16;
           if (pct >= 100) {
             window.clearInterval(timer);
             timersRef.current.delete(timer);
             setTransferProgress(100);
+            setTransferSpeedLabel('');
 
             if (req.direction === 'inbound') {
               const newFiles: BoardFile[] = req.fileNames.map((name, idx) => ({
@@ -592,26 +709,20 @@ export default function App() {
               }));
               completeInboundArrival(newFiles, req.peerName, req.protocol, autoPresent);
             } else {
-              triggerReceiveFeedback(
-                '已离线回传至手机',
-                `${req.peerName} · 共 ${req.fileNames.length} 份文件`,
-              );
-              pushLog('success', `已离线回传至 ${req.peerName}（共 ${req.fileNames.length} 份：${req.fileNames.join(', ')}）`);
+              triggerReceiveFeedback('已离线回传至手机', `${req.peerName} · 共 ${req.fileNames.length} 份文件`);
+              pushLog('success', `已离线回传至 ${req.peerName}（共 ${req.fileNames.length} 份）`);
             }
 
             if (req.protocol === 'air-drop') {
               const nextIsAirDrop = queueRef.current[0]?.protocol === 'air-drop';
               if (nextIsAirDrop) {
-                pushLog('info', '下一任务同为 AirDrop，复用热态无线电无需还卡');
                 runNextFromQueue();
               } else {
                 updatePhase('releasing-to-windows');
-                pushLog('info', `发送 transfer-done（保活 ${idleKeepaliveSecs}s），正在归还无线网卡给 Windows...`);
                 const relTimer = window.setTimeout(() => {
                   timersRef.current.delete(relTimer);
-                  pushLog('success', '网卡已归还 Windows（radio=off），解除 MTA v1 让权');
                   runNextFromQueue();
-                }, 850);
+                }, 650);
                 timersRef.current.add(relTimer);
               }
             } else {
@@ -620,31 +731,22 @@ export default function App() {
           } else {
             setTransferProgress(pct);
           }
-        }, 260);
+        }, 250);
         timersRef.current.add(timer);
       };
 
       if (req.protocol === 'air-drop' && phaseRef.current !== 'active-air-drop') {
         updatePhase('acquiring-air-drop');
-        pushLog('info', '已通知 nekodrop-mtav1 radio_yield=true，唤醒 NekoDropService 接管网卡...');
         const acqTimer = window.setTimeout(() => {
           timersRef.current.delete(acqTimer);
           beginTransferPhase();
-        }, 520);
+        }, 380);
         timersRef.current.add(acqTimer);
       } else {
         beginTransferPhase();
       }
     },
-    [
-      completeInboundArrival,
-      idleKeepaliveSecs,
-      pushLog,
-      receiveAnimEnabled,
-      runNextFromQueue,
-      triggerReceiveFeedback,
-      updatePhase,
-    ],
+    [completeInboundArrival, pushLog, receiveAnimEnabled, runNextFromQueue, triggerReceiveFeedback, updatePhase],
   );
   startExecutionRef.current = startExecution;
 
@@ -655,10 +757,7 @@ export default function App() {
       } else {
         queueRef.current.push(req);
         setPendingQueue([...queueRef.current]);
-        pushLog(
-          'warn',
-          `单网卡正忙，已将 [${req.protocol === 'air-drop' ? 'AirDrop' : '小米 MTA v1'}] ${req.peerName} 排入队列 #${queueRef.current.length}`,
-        );
+        pushLog('warn', `单网卡正忙，已将 ${req.peerName} 排入队列 #${queueRef.current.length}`);
       }
     },
     [pushLog, startExecution],
@@ -674,11 +773,12 @@ export default function App() {
       const threshold = RSSI_THRESHOLDS[rssiPreset].dbm;
       if (rssiPreset !== 'disabled' && req.rssiDbm !== null && req.rssiDbm < threshold) {
         setBlockedCount((c) => c + 1);
-        pushLog(
-          'warn',
-          `超出接收距离范围 (${RSSI_THRESHOLDS[rssiPreset].label})，已拦截隔壁设备 ${req.peerName} (${req.rssiDbm} dBm)`,
-        );
+        pushLog('warn', `超出接收距离范围 (${RSSI_THRESHOLDS[rssiPreset].label})，已拦截 ${req.peerName}`);
         void invokeDesktop('reject_transfer', { transferId: req.id });
+        return;
+      }
+      if (autoAccept) {
+        enqueueOrRun(req, false);
         return;
       }
       setAwaitingApproval((prev) => (prev.some((x) => x.id === req.id) ? prev : [...prev, req]));
@@ -692,9 +792,9 @@ export default function App() {
         setTransferProgress(6);
         setGlowStage('receiving');
       }
-      pushLog('info', `收到来件待确认：${req.peerName} (${req.rssiDbm ?? '--'} dBm)`);
+      pushLog('info', `收到来件待确认：${req.peerName}`);
     },
-    [activeTransfer, doNotDisturb, pushLog, receiveAnimEnabled, rssiPreset],
+    [activeTransfer, autoAccept, doNotDisturb, enqueueOrRun, pushLog, receiveAnimEnabled, rssiPreset],
   );
   receiveOfferRef.current = receiveIncomingOffer;
 
@@ -714,7 +814,7 @@ export default function App() {
       return next;
     });
     void invokeDesktop('reject_transfer', { transferId: req.id });
-    pushLog('warn', `已在会议大屏拒绝来自 ${req.peerName} 的文件`);
+    pushLog('warn', `已拒绝来自 ${req.peerName} 的文件`);
   };
 
   const handlePurgeSession = () => {
@@ -730,7 +830,7 @@ export default function App() {
     setFiles([]);
     setCategoryFilter('all');
     void invokeDesktop('purge_session');
-    pushLog('success', `散会一键阅后即焚完成：已彻底清空 ${count} 个临时文件并轮换新会话目录。`);
+    pushLog('success', `已清空 ${count} 份会议临时文件并轮换全新会话目录。`);
   };
 
   const handleRemoveSingleFile = (fileId: string) => {
@@ -743,7 +843,6 @@ export default function App() {
       return prev.filter((f) => f.id !== fileId);
     });
     if (presentingFileId === fileId) setPresentingFileId(null);
-    pushLog('info', '已从本次会议文件栏移除 1 项临时文件。');
   };
 
   const handleTogglePin = (fileId: string) => {
@@ -763,9 +862,71 @@ export default function App() {
     if (isTauriRuntime()) {
       void invokeDesktop('open_containing_folder', { localPath: file.localPath });
     } else {
-      triggerReceiveFeedback('所在文件夹位置', file.localPath);
+      triggerReceiveFeedback('已定位所在文件夹', file.localPath);
     }
     pushLog('info', `打开文件所在文件夹：${file.localPath}`);
+  };
+
+  const handleOpenSessionFolder = () => {
+    if (isTauriRuntime()) {
+      void invokeDesktop('open_session_folder');
+    } else {
+      triggerReceiveFeedback('会议接收目录', runtimeDiag?.sessionDir ?? '%LOCALAPPDATA%\\MeepSend\\sessions\\active');
+    }
+    pushLog('info', '打开本次会议临时接收文件夹');
+  };
+
+  const handleRestartEngines = async () => {
+    setShowStatusMenu(false);
+    if (!isTauriRuntime()) {
+      triggerReceiveFeedback('引擎自检完成', '当前为浏览器预览模式');
+      return;
+    }
+    const msg = await invokeDesktop<string>('start_live_engines');
+    const refreshed = await invokeDesktop<RuntimeDiagnostics>('get_runtime_diagnostics');
+    if (refreshed) setRuntimeDiag(refreshed);
+    if (msg) {
+      triggerReceiveFeedback('底层引擎已重启', msg);
+      pushLog('success', msg);
+    }
+  };
+
+  const handleToggleLooking = () => {
+    const next = !lookingPeers;
+    setLookingPeers(next);
+    if (isTauriRuntime()) {
+      void invokeDesktop('set_airdrop_looking', { enabled: next });
+      if (!next) setDiscoveredPeers([]);
+      pushLog('info', next ? '已开启主动扫描附近 Apple 设备' : '已暂停主动扫描附近设备');
+    } else {
+      if (next) {
+        setDiscoveredPeers([
+          { id: 'sim-iphone', name: 'iPhone 18 Pro', model: 'iPhone', protocol: 'air-drop' },
+          { id: 'sim-mac', name: 'MacBook Pro', model: 'MacBookPro', protocol: 'air-drop' },
+        ]);
+      } else {
+        setDiscoveredPeers([]);
+      }
+    }
+  };
+
+  const handleSelectPeer = (peer: DiscoveredPeer) => {
+    if (files.length === 0) {
+      triggerReceiveFeedback(`向 ${peer.name} 发送`, '请先点击「添加文件」或拖入要发送的文件');
+      fileInputRef.current?.click();
+      return;
+    }
+    const targetFile = files[0];
+    if (isTauriRuntime() && !targetFile.localPath.startsWith('%LOCALAPPDATA%')) {
+      void invokeDesktop('send_files_to_peer', {
+        peerId: peer.id,
+        filePaths: [targetFile.localPath],
+      });
+      triggerReceiveFeedback(`正在发送给 ${peer.name}`, targetFile.name);
+      pushLog('info', `已向 ${peer.name} 发起 AirDrop 发送：${targetFile.name}`);
+    } else {
+      handleConfirmRelay([targetFile], peer.protocol);
+    }
   };
 
   const handleConfirmRelay = (selectedFiles: BoardFile[], targetProtocol: TransferProtocol) => {
@@ -786,28 +947,96 @@ export default function App() {
     enqueueOrRun(req, false);
   };
 
-  const handleSaveQuickNote = (title: string, content: string) => {
-    const now = new Date();
-    const hhmm = `${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
-    const safeTitle = title.replace(/[\\/:*?"<>|]/g, '_');
-    const fileName = `${safeTitle}_${hhmm}.md`;
-    const byteSize = new TextEncoder().encode(content).length;
-    const noteFile: BoardFile = {
-      id: `note-${Date.now()}`,
-      name: fileName,
-      localPath: `%LOCALAPPDATA%\\MeepSend\\sessions\\active\\${fileName}`,
-      sizeBytes: byteSize,
-      category: 'note',
-      senderName: `${boardName} · 离线速记`,
-      protocol: 'local-board',
-      receivedAtMs: Date.now(),
-      textContent: content,
-    };
-    setFiles((prev) => [noteFile, ...prev]);
-    setShowQuickNote(false);
-    triggerReceiveFeedback('已生成离线会议纪要', fileName, [noteFile.id], noteFile.id);
-    pushLog('success', `已生成离线会议纪要：${fileName}（可直接发回苹果/小米手机）`);
-  };
+  const handleSaveQuickNote = useCallback(
+    async (title: string, content: string, originLabel?: string) => {
+      const now = new Date();
+      const hhmm = `${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
+      const safeTitle = title.replace(/[\\/:*?"<>|]/g, '_');
+      const fileName = `${safeTitle}_${hhmm}.md`;
+
+      let noteFile: BoardFile | null = null;
+      if (isTauriRuntime()) {
+        const saved = await invokeDesktop<BoardFile>('save_text_note', { title: `${safeTitle}_${hhmm}`, content });
+        if (saved) {
+          noteFile = {
+            ...saved,
+            category: 'note',
+            protocol: 'local-board',
+            senderName: originLabel ?? `${boardName} · 离线速记`,
+            textContent: content,
+          };
+        }
+      }
+
+      if (!noteFile) {
+        const byteSize = new TextEncoder().encode(content).length;
+        noteFile = {
+          id: `note-${Date.now()}`,
+          name: fileName,
+          localPath: `%LOCALAPPDATA%\\MeepSend\\sessions\\active\\${fileName}`,
+          sizeBytes: byteSize,
+          category: 'note',
+          senderName: originLabel ?? `${boardName} · 离线速记`,
+          protocol: 'local-board',
+          receivedAtMs: Date.now(),
+          textContent: content,
+        };
+      }
+
+      setFiles((prev) => [noteFile!, ...prev]);
+      setShowQuickNote(false);
+      triggerReceiveFeedback(
+        originLabel ? '已粘贴文本卡片' : '已生成离线会议纪要',
+        noteFile.name,
+        [noteFile.id],
+        noteFile.id,
+      );
+      pushLog('success', `${originLabel ? '已接收剪贴板文本' : '已生成离线会议纪要'}：${noteFile.name}`);
+    },
+    [boardName, pushLog, triggerReceiveFeedback],
+  );
+
+  const handlePickFiles = useCallback(async () => {
+    if (isTauriRuntime()) {
+      const picked = await invokeDesktop<PickedLocalFile[]>('pick_local_files');
+      if (picked && picked.length > 0) {
+        const imported: BoardFile[] = picked.map((p, idx) => ({
+          id: `win-${Date.now()}-${idx}`,
+          name: p.name,
+          localPath: p.path,
+          sizeBytes: p.sizeBytes,
+          category: categoryOf(p.name),
+          senderName: '本机已选文件',
+          protocol: 'local-board',
+          receivedAtMs: Date.now(),
+        }));
+        setFiles((prev) => [...imported, ...prev]);
+        triggerReceiveFeedback(
+          imported.length > 1 ? `已添加 ${imported.length} 份本地文件` : '已添加本地文件',
+          `${imported[0].name}（点击雷达设备可离线发回）`,
+          imported.map((f) => f.id),
+          imported[0]?.id,
+        );
+        pushLog('success', `已选取 ${imported.length} 份本机文件：${imported.map((f) => f.name).join('、')}`);
+        return;
+      }
+      if (picked) return;
+    }
+    fileInputRef.current?.click();
+  }, [pushLog, triggerReceiveFeedback]);
+
+  const handleCopyTextContent = useCallback(
+    async (file: BoardFile) => {
+      const text = file.textContent ?? file.localPath;
+      try {
+        await navigator.clipboard.writeText(text);
+        triggerReceiveFeedback('已复制到剪贴板', file.textContent ? file.name : file.localPath);
+      } catch {
+        triggerReceiveFeedback('复制失败', '当前环境限制访问系统剪贴板');
+      }
+    },
+    [triggerReceiveFeedback],
+  );
 
   const handleSaveAnnotatedSnapshot = (snapshot: BoardFile) => {
     setFiles((prev) => [snapshot, ...prev]);
@@ -832,17 +1061,17 @@ export default function App() {
             try {
               textContent = await f.text();
             } catch {
-              // ignore text decode errors
+              textContent = undefined;
             }
           }
 
           return {
             id: `local-${Date.now()}-${idx}`,
             name: f.name,
-            localPath: `%LOCALAPPDATA%\\MeepSend\\sessions\\active\\${f.name}`,
+            localPath: f.name,
             sizeBytes: f.size,
             category: cat,
-            senderName: '本机大屏 / U盘导入',
+            senderName: '本机导入',
             protocol: 'local-board',
             receivedAtMs: Date.now(),
             previewUrl,
@@ -853,46 +1082,62 @@ export default function App() {
 
       setFiles((prev) => [...imported, ...prev]);
       triggerReceiveFeedback(
-        imported.length > 1 ? `已导入 ${imported.length} 份本机文件` : '本机文件已导入',
+        imported.length > 1 ? `已添加 ${imported.length} 份本机文件` : '已添加本机文件',
         imported.map((f) => f.name).join('、'),
         imported.map((f) => f.id),
         imported[0]?.id,
       );
-      pushLog('success', `已从本机导入 ${imported.length} 份文件，可直接离线传给苹果与小米手机。`);
+      pushLog('success', `已导入 ${imported.length} 份本机文件`);
     },
     [pushLog, triggerReceiveFeedback],
   );
 
-  const hasBlockingOverlay = Boolean(
-    showAudioTest || showGuestGuide || showQuickNote || relayTargetFile || presentingFileId || awaitingApproval.length > 0,
-  );
+  // Global Ctrl+V clipboard paste support (files, screenshots, and plain text snippets like LocalSend/PairDrop)
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      const items = e.clipboardData?.files;
+      if (items && items.length > 0) {
+        e.preventDefault();
+        void importLocalFileList(items);
+        return;
+      }
+      const text = e.clipboardData?.getData('text/plain')?.trim();
+      if (text) {
+        e.preventDefault();
+        void handleSaveQuickNote('剪贴板文本', text, '剪贴板快贴');
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [handleSaveQuickNote, importLocalFileList]);
 
-  // Drag-and-drop handlers for local PC / USB files (ignored when an overlay dialog handles its own files)
   const handleDragEnter = (e: React.DragEvent) => {
-    if (hasBlockingOverlay || !e.dataTransfer.types.includes('Files')) return;
+    if (!e.dataTransfer.types.includes('Files')) return;
     e.preventDefault();
     dragCounterRef.current += 1;
     setDragHovering(true);
   };
 
   const handleDragOver = (e: React.DragEvent) => {
-    if (hasBlockingOverlay || !e.dataTransfer.types.includes('Files')) return;
+    if (!e.dataTransfer.types.includes('Files')) return;
     e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
   };
 
   const handleDragLeave = (e: React.DragEvent) => {
-    if (hasBlockingOverlay || !e.dataTransfer.types.includes('Files')) return;
+    if (!e.dataTransfer.types.includes('Files')) return;
     e.preventDefault();
     dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
     if (dragCounterRef.current === 0) setDragHovering(false);
   };
 
   const handleDrop = (e: React.DragEvent) => {
-    if (hasBlockingOverlay) return;
     e.preventDefault();
     dragCounterRef.current = 0;
     setDragHovering(false);
-    if (e.dataTransfer.files.length > 0) {
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       void importLocalFileList(e.dataTransfer.files);
     }
   };
@@ -907,35 +1152,58 @@ export default function App() {
     void invokeDesktop('set_dnd', { enabled: next });
   };
 
+  const handleAutoAcceptChange = (next: boolean) => {
+    setAutoAccept(next);
+    void invokeDesktop('set_auto_accept', { enabled: next });
+    pushLog('info', next ? '已开启会议自动接收（传完直接弹出操作窗）' : '已切换为手动确认接收模式');
+  };
+
   const handleRssiPresetChange = (key: RssiPreset) => {
     setRssiPreset(key);
     void invokeDesktop('set_rssi_preset', { preset: key });
-    pushLog('info', `接收距离范围切换为：${RSSI_THRESHOLDS[key].label}（${RSSI_THRESHOLDS[key].desc}）`);
+    pushLog('info', `接收距离范围切换为：${RSSI_THRESHOLDS[key].label}`);
   };
 
   const handleIdleKeepaliveChange = (secs: number) => {
     setIdleKeepaliveSecs(secs);
     void invokeDesktop('set_idle_seconds', { seconds: secs });
-    pushLog('info', `单网卡 AirDrop 热态保活已设为 ${secs} 秒。`);
   };
 
   const handleResetDefaults = () => {
-    setDesignStyle('claude');
+    setDesignStyle('liquid-glass');
+    setLiquidAccent('crystal-blue');
     setClaudeAccent('cosmic');
     setGoogleAccent('google-blue');
     setColorMode('light');
     handleBoardNameChange('3楼 · 创新大会议室');
     handleDoNotDisturbChange(false);
+    handleAutoAcceptChange(false);
     setReceiveAnimEnabled(true);
     setAutoPresentOnApprove(false);
     setLaunchMinimizedOnBoot(false);
     handleRssiPresetChange('standard-room');
     setAutoPurgeMins(60);
     handleIdleKeepaliveChange(15);
-    pushLog('info', '已恢复默认外观风格与会议室围栏配置。');
+    pushLog('info', '已恢复 Liquid Glass 纯白默认外观与围栏设置。');
   };
 
-  // Simulator helpers
+  // One-click live preview of the 3-stage Apple Intelligence animation
+  const runDemoAnimation = () => {
+    const demoReq: TransferRequest = {
+      id: `demo-${Date.now()}`,
+      protocol: 'air-drop',
+      direction: 'inbound',
+      peerId: 'iphone-demo',
+      peerName: 'iPhone 18 Pro',
+      peerBrand: 'Apple',
+      rssiDbm: -46,
+      fileNames: ['2026_文物修复方案演示.pptx'],
+      totalBytes: 18_400_000,
+      createdAtMs: Date.now(),
+    };
+    enqueueOrRun(demoReq, false);
+  };
+
   const simApple = () =>
     receiveIncomingOffer({
       id: `ap-${Date.now()}`,
@@ -964,36 +1232,6 @@ export default function App() {
       createdAtMs: Date.now(),
     });
 
-  const simDualConflict = () => {
-    const miReq: TransferRequest = {
-      id: `mi-race-${Date.now()}`,
-      protocol: 'xiaomi-mta-v1',
-      direction: 'inbound',
-      peerId: 'xiaomi-race',
-      peerName: '小米 15 Ultra (并发测试)',
-      peerBrand: 'Xiaomi',
-      rssiDbm: -54,
-      fileNames: ['客户方案报价表.xlsx'],
-      totalBytes: 6_400_000,
-      createdAtMs: Date.now(),
-    };
-    const apReq: TransferRequest = {
-      id: `ap-race-${Date.now() + 1}`,
-      protocol: 'air-drop',
-      direction: 'inbound',
-      peerId: 'iphone-race',
-      peerName: 'iPad Pro (排队测试)',
-      peerBrand: 'Apple',
-      rssiDbm: -49,
-      fileNames: ['UI交互演示稿.key'],
-      totalBytes: 31_800_000,
-      createdAtMs: Date.now(),
-    };
-    pushLog('info', '模拟双手机同时到达：触发单网卡让权队列');
-    enqueueOrRun(miReq, false);
-    enqueueOrRun(apReq, false);
-  };
-
   const simNeighborSpam = () =>
     receiveIncomingOffer({
       id: `far-${Date.now()}`,
@@ -1008,7 +1246,6 @@ export default function App() {
       createdAtMs: Date.now(),
     });
 
-  // Sort pinned files first, then apply category filter
   const sortedFiles = useMemo(
     () =>
       [...files].sort((a, b) => {
@@ -1033,38 +1270,37 @@ export default function App() {
   );
 
   const freshFileSet = useMemo(() => new Set(freshFileIds), [freshFileIds]);
-
   const currentApproval = awaitingApproval[0] ?? null;
   const phaseInfo = useMemo(() => PHASE_COPY[nicPhase], [nicPhase]);
 
-  // Enhanced Interactive Cult UI Dynamic Island Corner Dock Mode
+  // Liquid Glass Dynamic Island Corner Capsule Mode
   if (collapsedDock) {
     return (
       <div className="fab-screen" data-design={designStyle} data-accent={activeAccent} data-mode={colorMode}>
-        <div className={`corner-dock-shell texture-rim ${phaseInfo.busy ? 'dock-live' : ''}`}>
+        <div className={`corner-dock-shell lg-surface ${phaseInfo.busy ? 'dock-live' : ''}`}>
           <button
             className="corner-dock-main"
             onClick={() => setCollapsedDock(false)}
-            title="展开 MeepSend 大屏面板"
+            title="展开 MeepSend 窗口"
           >
-            <MeepBadge size={48} editorial={isEditorial} />
+            <MeepBadge size={44} editorial={isEditorial} />
             <div style={{ textAlign: 'left' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                 <span className={`status-pulse ${doNotDisturb ? 'muted' : phaseInfo.busy ? 'busy' : ''}`} />
-                <span style={{ fontFamily: 'var(--ui-font-display)', fontSize: 18, fontWeight: 600 }}>
+                <span style={{ fontFamily: 'var(--ui-font-display)', fontSize: 16, fontWeight: 700 }}>
                   {boardName}
                 </span>
               </div>
-              <div style={{ fontSize: 13.5, color: 'var(--ui-supporting)', marginTop: 2 }}>
+              <div style={{ fontSize: 12.5, color: 'var(--ui-supporting)', marginTop: 2 }}>
                 {activeTransfer ? (
                   <>
                     传输中 <SlidingNumber value={transferProgress} suffix="%" /> · {activeTransfer.peerName}
                   </>
                 ) : doNotDisturb ? (
-                  '免打扰已开启 · 点击展开'
+                  '免打扰 · 点击展开'
                 ) : (
                   <>
-                    离线待命中 · 已有 <SlidingNumber value={files.length} suffix=" 份会议文件" />
+                    已就绪 · <SlidingNumber value={files.length} suffix=" 份文件" />
                   </>
                 )}
               </div>
@@ -1074,32 +1310,9 @@ export default function App() {
           <div className="corner-dock-actions">
             <button
               className={`ui-btn ui-btn-compact ${doNotDisturb ? 'ui-btn-danger' : 'ui-btn-surface'}`}
-              style={{ minHeight: 42, padding: '0 12px', fontSize: 13 }}
               onClick={() => handleDoNotDisturbChange(!doNotDisturb)}
             >
-              {doNotDisturb ? '解除免打扰' : '免打扰'}
-            </button>
-            <button
-              className="ui-btn ui-btn-surface ui-btn-compact"
-              style={{ minHeight: 42, padding: '0 12px', fontSize: 13 }}
-              onClick={() => {
-                setCollapsedDock(false);
-                setShowAudioTest(true);
-              }}
-            >
-              <VolumeIcon size={15} />
-              音响测试
-            </button>
-            <button
-              className="ui-btn ui-btn-tonal ui-btn-compact"
-              style={{ minHeight: 42, padding: '0 12px', fontSize: 13 }}
-              onClick={() => {
-                setCollapsedDock(false);
-                setShowGuestGuide(true);
-              }}
-            >
-              <GuideIcon size={15} />
-              投送指引
+              {doNotDisturb ? '恢复接收' : '免打扰'}
             </button>
           </div>
         </div>
@@ -1118,7 +1331,30 @@ export default function App() {
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      {/* Hidden local file picker for Board/USB-to-Phone offline sending */}
+      {/* Subtle Chromium/WebView2 SVG Liquid Glass optical refraction filter */}
+      <svg width="0" height="0" style={{ position: 'absolute', pointerEvents: 'none' }} aria-hidden="true">
+        <defs>
+          <filter id="meep-liquid-refract" x="-5%" y="-5%" width="110%" height="110%">
+            <feTurbulence
+              type="fractalNoise"
+              baseFrequency="0.012 0.012"
+              numOctaves="2"
+              seed="4"
+              result="noise"
+            />
+            <feGaussianBlur in="noise" stdDeviation="1.2" result="smoothNoise" />
+            <feDisplacementMap
+              in="SourceGraphic"
+              in2="smoothNoise"
+              scale="5"
+              xChannelSelector="R"
+              yChannelSelector="G"
+            />
+          </filter>
+        </defs>
+      </svg>
+
+      {/* Hidden local file picker */}
       <input
         ref={fileInputRef}
         type="file"
@@ -1139,6 +1375,8 @@ export default function App() {
             onBoardNameChange={handleBoardNameChange}
             designStyle={designStyle}
             onDesignStyleChange={setDesignStyle}
+            liquidAccent={liquidAccent}
+            onLiquidAccentChange={setLiquidAccent}
             claudeAccent={claudeAccent}
             onClaudeAccentChange={setClaudeAccent}
             googleAccent={googleAccent}
@@ -1147,6 +1385,8 @@ export default function App() {
             onColorModeChange={setColorMode}
             doNotDisturb={doNotDisturb}
             onDoNotDisturbChange={handleDoNotDisturbChange}
+            autoAccept={autoAccept}
+            onAutoAcceptChange={handleAutoAcceptChange}
             receiveAnimEnabled={receiveAnimEnabled}
             onReceiveAnimEnabledChange={setReceiveAnimEnabled}
             autoPresentOnApprove={autoPresentOnApprove}
@@ -1162,111 +1402,214 @@ export default function App() {
             onIdleKeepaliveSecsChange={handleIdleKeepaliveChange}
             runtimeDiag={runtimeDiag}
             onOpenAudioTest={() => setShowAudioTest(true)}
+            onOpenSessionFolder={handleOpenSessionFolder}
+            onRestartEngines={() => void handleRestartEngines()}
             onResetDefaults={handleResetDefaults}
             onBack={() => setActiveView('home')}
           />
         </Suspense>
       ) : (
         <>
-          {/* Ultra-Clean Meeting Board Top App Bar */}
+          {/* Ultra-Clean Minimalist Pure-White & Liquid Glass Top Bar */}
           <div className="topbar-wrap">
-            <header className="topbar">
-              <div className="brand-row">
-                <MeepBadge size={58} editorial={isEditorial} />
-                <div style={{ minWidth: 0 }}>
-                  <div className="board-title-display" title="可在右上角「设置」中修改会议室名称">
+            <header className="minimal-topbar">
+              <div className="minimal-brand-left" ref={statusMenuRef}>
+                <MeepBadge size={38} editorial={isEditorial} />
+                <div className="minimal-title-stack">
+                  <div className="minimal-board-title" title="可在右上角「设置」中更改会议室名称">
                     {boardName}
                   </div>
-                  <div className="brand-meta">
-                    <ShinyBadge>免联网离线直连</ShinyBadge>
-                    <span className="ui-chip">Apple AirDrop</span>
-                    <span className="ui-chip">小米互传 · MTA v1</span>
-                    {doNotDisturb && <span className="ui-chip ui-chip-warn">免打扰已开启</span>}
-                  </div>
+                  <button
+                    type="button"
+                    className={`status-glass-pill ${showStatusMenu ? 'open' : ''}`}
+                    onClick={() => setShowStatusMenu((v) => !v)}
+                    aria-expanded={showStatusMenu}
+                  >
+                    <span className={`status-pulse ${doNotDisturb ? 'muted' : phaseInfo.busy ? 'busy' : ''}`} />
+                    <span>
+                      {doNotDisturb ? '免打扰' : autoAccept ? '自动接收' : phaseInfo.short}
+                    </span>
+                    <span className="pill-caret" aria-hidden="true">
+                      ▾
+                    </span>
+                  </button>
                 </div>
+
+                {/* nekodrop-inspired Liquid Glass Quick Control Popover */}
+                {showStatusMenu && (
+                  <div className="status-popover lg-surface">
+                    <div className="popover-row">
+                      <div>
+                        <div className="popover-label">允许接收文件</div>
+                        <div className="popover-sub">关闭即进入会议免打扰</div>
+                      </div>
+                      <button
+                        role="switch"
+                        aria-checked={!doNotDisturb}
+                        className={`ui-switch ui-switch-sm ${!doNotDisturb ? 'on' : ''}`}
+                        onClick={() => handleDoNotDisturbChange(!doNotDisturb)}
+                      >
+                        <span className="ui-switch-thumb">{!doNotDisturb && <CheckIcon size={10} />}</span>
+                      </button>
+                    </div>
+
+                    <div className="popover-row">
+                      <div>
+                        <div className="popover-label">会议自动接收</div>
+                        <div className="popover-sub">免点确认，传完直接弹窗打开</div>
+                      </div>
+                      <button
+                        role="switch"
+                        aria-checked={autoAccept}
+                        className={`ui-switch ui-switch-sm ${autoAccept ? 'on' : ''}`}
+                        onClick={() => handleAutoAcceptChange(!autoAccept)}
+                      >
+                        <span className="ui-switch-thumb">{autoAccept && <CheckIcon size={10} />}</span>
+                      </button>
+                    </div>
+
+                    <div className="popover-divider" />
+
+                    <div className="popover-section-label">
+                      <ShieldIcon size={12} /> 接收距离范围
+                    </div>
+                    <div className="popover-range-grid">
+                      {(Object.keys(RSSI_THRESHOLDS) as RssiPreset[]).map((key) => (
+                        <button
+                          key={key}
+                          type="button"
+                          className={`popover-range-btn ${rssiPreset === key ? 'active' : ''}`}
+                          onClick={() => handleRssiPresetChange(key)}
+                        >
+                          {RSSI_THRESHOLDS[key].label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="popover-divider" />
+
+                    <div className="popover-theme-row" role="group" aria-label="深浅模式快速切换">
+                      <button
+                        type="button"
+                        className={`popover-range-btn ${colorMode === 'light' ? 'active' : ''}`}
+                        onClick={() => setColorMode('light')}
+                      >
+                        <SunIcon size={13} /> 纯白浅色
+                      </button>
+                      <button
+                        type="button"
+                        className={`popover-range-btn ${colorMode === 'dark' ? 'active' : ''}`}
+                        onClick={() => setColorMode('dark')}
+                      >
+                        <MoonIcon size={13} /> 暗夜投影
+                      </button>
+                    </div>
+
+                    <div className="popover-footer-actions">
+                      <button
+                        type="button"
+                        className="popover-link-btn"
+                        onClick={() => {
+                          setShowStatusMenu(false);
+                          handleOpenSessionFolder();
+                        }}
+                      >
+                        <FolderIcon size={14} /> 打开接收文件夹
+                      </button>
+                      <button
+                        type="button"
+                        className="popover-link-btn"
+                        onClick={() => void handleRestartEngines()}
+                      >
+                        <RadioIcon size={14} /> 重启引擎
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
-              <div className="topbar-controls">
+              <div className="minimal-icon-group">
                 <button
-                  className="ui-btn ui-btn-surface"
+                  type="button"
+                  className="lg-icon-btn"
                   onClick={() => setShowAudioTest(true)}
-                  title="上传本地音频文件或使用校准音测试会议室音响音量"
+                  title="音响测试"
+                  aria-label="音响测试"
                 >
-                  <VolumeIcon />
-                  音响测试
+                  <VolumeIcon size={17} />
                 </button>
                 <button
-                  className="ui-btn ui-btn-surface"
+                  type="button"
+                  className="lg-icon-btn"
                   onClick={() => setShowGuestGuide(true)}
-                  title="全屏放大展示会议室名称与投送步骤（6米远距可视）"
+                  title="大屏投送指引"
+                  aria-label="大屏投送指引"
                 >
-                  <GuideIcon />
-                  投送指引
+                  <GuideIcon size={17} />
                 </button>
                 <button
-                  className="ui-btn ui-btn-surface"
+                  type="button"
+                  className="lg-icon-btn"
                   onClick={() => setActiveView('settings')}
-                  title="外观风格、强调色与会议室安全围栏设置"
+                  title="设置"
+                  aria-label="设置"
                 >
-                  <SettingsIcon />
-                  设置
+                  <SettingsIcon size={17} />
                 </button>
               </div>
             </header>
           </div>
 
-          {/* Focused Full-Width Meeting Workspace */}
-          <div className="board-shell">
-            {/* Single-NIC Live Status Banner with Aceternity Moving Border when busy + Spotlight hover */}
-            <SpotlightCard className="status-banner" activeGlow={phaseInfo.busy}>
-              <div className="status-left">
-                <div className={`status-icon-box ${phaseInfo.busy ? 'busy' : ''}`}>
-                  <RadioIcon size={22} />
-                </div>
-                <div>
-                  <div className="status-title">{phaseInfo.title}</div>
-                  <div className="status-sub">{phaseInfo.sub}</div>
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                {activeTransfer ? (
-                  <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontSize: 14.5, fontWeight: 700, marginBottom: 6, fontVariantNumeric: 'tabular-nums' }}>
-                      {activeTransfer.peerName} · <SlidingNumber value={transferProgress} suffix="%" />
-                    </div>
-                    <div className="progress-track">
-                      <div className="progress-fill" style={{ width: `${transferProgress}%` }} />
-                    </div>
+          {/* Minimalist Pure-White Workspace */}
+          <div className="board-shell minimal-shell">
+            {/* Compact Live Transfer Status Strip (shown only when queuing or glow animation is disabled) */}
+            {((activeTransfer && glowStage === 'idle') || pendingQueue.length > 0) && (
+              <div className="live-transfer-bar lg-surface">
+                <span className="ai-spectrum-dot" aria-hidden="true" />
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div className="live-bar-title">
+                    {activeTransfer ? `${activeTransfer.peerName} · ${phaseInfo.short}` : phaseInfo.title}
                   </div>
-                ) : (
-                  <span className="ui-chip">
-                    <ShieldIcon size={14} />
-                    接收范围：{RSSI_THRESHOLDS[rssiPreset].label}
-                    {blockedCount > 0 ? ` · 已拦截 ${blockedCount}` : ''}
-                  </span>
-                )}
-                {pendingQueue.length > 0 && (
-                  <span className="ui-chip ui-chip-warn">单卡排队中：{pendingQueue.length} 项</span>
-                )}
+                  <div className="progress-track live-bar-track">
+                    <div className="progress-fill" style={{ width: `${transferProgress}%` }} />
+                  </div>
+                </div>
+                <span className="live-bar-pct">
+                  <SlidingNumber value={transferProgress} suffix="%" />
+                </span>
               </div>
-            </SpotlightCard>
+            )}
 
-            {/* Full-Width Focused Meeting Files Area */}
-            <main className="col-section">
+            {/* Minimalist Pure-White Concentric Radar Hub (inspired by nekodrop) */}
+            <RadarStage
+              boardName={boardName}
+              editorial={isEditorial}
+              compact={files.length > 0}
+              nicPhase={nicPhase}
+              doNotDisturb={doNotDisturb}
+              looking={lookingPeers}
+              peers={discoveredPeers}
+              onToggleLooking={handleToggleLooking}
+              onSelectPeer={handleSelectPeer}
+              onPickFiles={() => void handlePickFiles()}
+              onOpenSessionFolder={handleOpenSessionFolder}
+              onDemoAnimation={runDemoAnimation}
+            />
+
+            {/* Minimalist Received Files Area */}
+            <main className="col-section files-section">
               <div className="section-header" style={{ flexWrap: 'wrap' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                  <h2 className="section-title">
-                    本次会议文件（<SlidingNumber value={files.length} />）
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <h2 className="section-title minimal-section-title">
+                    最近收到{files.length > 0 ? `（${files.length}）` : ''}
                   </h2>
                   {files.length >= 2 && (
-                    <div className="filter-bar" role="tablist" aria-label="会议文件分类筛选">
+                    <div className="filter-bar" role="tablist" aria-label="文件筛选">
                       {(
                         [
                           { id: 'all', label: '全部' },
-                          { id: 'presentation', label: '演示稿' },
-                          { id: 'doc-note', label: '文档与纪要' },
-                          { id: 'image', label: '图片与快照' },
+                          { id: 'presentation', label: 'PPT' },
+                          { id: 'image', label: '图片' },
                         ] as { id: CategoryFilter; label: string }[]
                       ).map((tab) => (
                         <button
@@ -1283,65 +1626,54 @@ export default function App() {
                   )}
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <button
-                    className="ui-btn ui-btn-surface ui-btn-compact"
-                    onClick={() => fileInputRef.current?.click()}
-                    title="从大屏本机或 U 盘导入文件，离线传给参会者手机"
-                  >
-                    <UploadIcon size={17} />
-                    本机导入
-                  </button>
-                  <button
-                    className="ui-btn ui-btn-surface ui-btn-compact"
+                    type="button"
+                    className="lg-pill-btn"
                     onClick={() => setShowQuickNote(true)}
-                    title="在大屏上快速记录会议结论或行动项并离线分发"
+                    title="新建离线会议速记"
                   >
-                    <NoteIcon size={17} />
-                    会议速记
+                    <NoteIcon size={13} />
+                    速记
                   </button>
-                  <button
-                    className="ui-btn ui-btn-danger ui-btn-compact"
-                    onClick={handlePurgeSession}
-                    disabled={files.length === 0}
-                  >
-                    <TrashIcon />
-                    结束会议 · 一键阅后即焚
-                  </button>
+                  {files.length > 0 && (
+                    <button
+                      type="button"
+                      className="lg-pill-btn lg-pill-danger"
+                      onClick={handlePurgeSession}
+                      title="结束会议 · 一键阅后即焚清空临时文件"
+                    >
+                      <TrashIcon size={13} />
+                      清空
+                    </button>
+                  )}
                 </div>
               </div>
 
               {files.length === 0 ? (
-                <SpotlightCard className="empty-board">
-                  <MeepBadge size={66} editorial={isEditorial} />
-                  <h3>无需连 Wi-Fi，手机直接把文件传上大屏</h3>
-                  <p>
-                    参会者打开手机蓝牙和 Wi-Fi 开关，无需加入公司网络、无需安装任何 App，直接投送至{' '}
-                    <strong>{boardName}</strong>；也可直接把大屏桌面/U 盘文件拖入此窗口离线发给手机。
-                  </p>
-                  <div className="guide-pair">
-                    <div className="guide-tile texture-rim">
-                      <div className="guide-tile-title">苹果 iPhone / iPad / Mac</div>
-                      <div className="guide-tile-body">选中文件 → 点「共享」→「隔空投送」→ 选择本会议室大屏名称</div>
-                    </div>
-                    <div className="guide-tile texture-rim">
-                      <div className="guide-tile-title">小米 / 红米 / vivo / 荣耀</div>
-                      <div className="guide-tile-body">打开「小米互传 / 互传」→ 选中文件点「发送」→ 选择本会议室大屏</div>
-                    </div>
-                  </div>
-                </SpotlightCard>
+                <div className="minimal-empty-whisper">
+                  还没有收到过文件 · 支持拖入文件或 Ctrl+V 粘贴截图/文本
+                </div>
               ) : visibleFiles.length === 0 ? (
-                <div className="empty-board" style={{ padding: '36px 24px' }}>
-                  <p>当前分类下暂无文件。</p>
-                  <button className="ui-btn ui-btn-surface ui-btn-compact" onClick={() => setCategoryFilter('all')}>
-                    显示全部 {files.length} 份会议文件
+                <div className="minimal-empty-whisper">
+                  当前分类下暂无文件 ·{' '}
+                  <button type="button" className="inline-link-btn" onClick={() => setCategoryFilter('all')}>
+                    查看全部
                   </button>
                 </div>
               ) : (
                 <div className="file-stack">
                   {visibleFiles.map((file) => (
-                    <article key={file.id} className={`file-row ${freshFileSet.has(file.id) ? 'file-row-fresh' : ''}`}>
-                      <div className="file-left">
+                    <article
+                      key={file.id}
+                      className={`file-row lg-row ${freshFileSet.has(file.id) ? 'file-row-fresh' : ''}`}
+                    >
+                      <div
+                        className="file-left"
+                        onDoubleClick={() => handleOpenNative(file)}
+                        title="双击直接打开文件"
+                        style={{ cursor: 'pointer' }}
+                      >
                         <div className={`file-tag ${file.category}`}>
                           {file.category === 'presentation'
                             ? 'PPT'
@@ -1354,9 +1686,9 @@ export default function App() {
                                   : 'DOC'}
                         </div>
                         <div style={{ minWidth: 0 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                             <div className="file-name">{file.name}</div>
-                            {file.pinned && <span className="ui-chip ui-chip-primary">置顶待讲</span>}
+                            {file.pinned && <span className="ui-chip ui-chip-primary">置顶</span>}
                           </div>
                           <div className="file-meta">
                             {file.senderName} · {protocolBadgeLabel(file.protocol)} · {formatBytes(file.sizeBytes)}
@@ -1367,50 +1699,59 @@ export default function App() {
                         <button
                           className={`pin-btn ${file.pinned ? 'active' : ''}`}
                           onClick={() => handleTogglePin(file.id)}
-                          title={file.pinned ? '取消置顶' : '置顶到待讲最前'}
-                          aria-label={file.pinned ? '取消置顶' : '置顶到待讲最前'}
+                          title={file.pinned ? '取消置顶' : '置顶'}
+                          aria-label={file.pinned ? '取消置顶' : '置顶'}
                         >
-                          <PinIcon size={15} filled={Boolean(file.pinned)} />
+                          <PinIcon size={14} filled={Boolean(file.pinned)} />
                         </button>
+                        {file.textContent && (
+                          <button
+                            className="ui-btn ui-btn-surface ui-btn-compact"
+                            onClick={() => void handleCopyTextContent(file)}
+                            title="一键复制文本内容"
+                          >
+                            <CopyIcon size={13} />
+                            复制
+                          </button>
+                        )}
                         <button
                           className="ui-btn ui-btn-filled ui-btn-compact"
                           onClick={() => handleOpenNative(file)}
-                          title="使用系统默认应用直接打开文件"
+                          title="直接打开文件"
                         >
-                          <ExternalOpenIcon size={15} />
+                          <ExternalOpenIcon size={14} />
                           打开
                         </button>
                         <button
                           className="ui-btn ui-btn-surface ui-btn-compact"
                           onClick={() => handleOpenFolder(file)}
-                          title="打开文件所在的系统文件夹并选中该文件"
+                          title="打开所在文件夹"
                         >
-                          <FolderIcon size={15} />
+                          <FolderIcon size={14} />
                           文件夹
                         </button>
                         <button
                           className="ui-btn ui-btn-tonal ui-btn-compact"
                           onClick={() => setPresentingFileId(file.id)}
-                          title="在 MeepSend 内全屏批注演示"
+                          title="大屏内置演示"
                         >
-                          <PlayIcon size={13} />
+                          <PlayIcon size={12} />
                           演示
                         </button>
                         <button
                           className="ui-btn ui-btn-surface ui-btn-compact"
                           onClick={() => setRelayTargetFile(file)}
-                          title="支持苹果 AirDrop 与小米互传跨生态接力发回或批量打包"
+                          title="跨端发回"
                         >
-                          <SendIcon size={14} />
-                          发回
+                          <SendIcon size={13} />
                         </button>
                         <button
                           className="remove-icon-btn"
                           onClick={() => handleRemoveSingleFile(file.id)}
-                          title="仅移除此文件"
+                          title="移除"
                           aria-label={`移除 ${file.name}`}
                         >
-                          <CloseIcon size={15} />
+                          <CloseIcon size={14} />
                         </button>
                       </div>
                     </article>
@@ -1419,27 +1760,29 @@ export default function App() {
               )}
             </main>
 
-            {/* Collapsible Simulator Drawer */}
+            {/* Collapsible Diagnostics & Simulator Drawer */}
             {showSimulator && (
-              <section className="sim-drawer">
+              <section className="sim-drawer lg-surface">
                 <div className="section-header">
-                  <h2 className="section-title" style={{ fontSize: 17 }}>交互模拟器与单网卡调度日志</h2>
-                  <button className="ui-btn ui-btn-surface ui-btn-compact" onClick={() => setShowSimulator(false)}>
-                    收起模拟面板
+                  <h2 className="section-title" style={{ fontSize: 14.5 }}>
+                    调试模拟与引擎日志
+                  </h2>
+                  <button className="lg-pill-btn" onClick={() => setShowSimulator(false)}>
+                    收起
                   </button>
                 </div>
                 <div className="sim-actions-row">
-                  <button className="ui-btn ui-btn-tonal" onClick={simApple}>
-                    模拟 iPhone 传 PPT
+                  <button className="ui-btn ui-btn-tonal ui-btn-compact" onClick={simApple}>
+                    模拟 iPhone 投送
                   </button>
-                  <button className="ui-btn ui-btn-tonal" onClick={simXiaomi}>
-                    模拟小米传 PDF/图
+                  <button className="ui-btn ui-btn-tonal ui-btn-compact" onClick={simXiaomi}>
+                    模拟小米互传
                   </button>
-                  <button className="ui-btn ui-btn-surface" onClick={simDualConflict}>
-                    模拟双机并发让权
+                  <button className="ui-btn ui-btn-surface ui-btn-compact" onClick={runDemoAnimation}>
+                    直出三段动效
                   </button>
-                  <button className="ui-btn ui-btn-danger" onClick={simNeighborSpam}>
-                    模拟隔壁超距误发
+                  <button className="ui-btn ui-btn-danger ui-btn-compact" onClick={simNeighborSpam}>
+                    模拟隔壁拦截
                   </button>
                 </div>
                 <div className="log-box" aria-live="polite">
@@ -1452,124 +1795,90 @@ export default function App() {
               </section>
             )}
 
-            {/* Ergonomic Bottom Touch Dock (Standing Presenter Easy Reach Zone) */}
-            <footer className="bottom-dock">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                <button
-                  className={`ui-btn ${showSimulator ? 'ui-btn-tonal' : 'ui-btn-surface'}`}
-                  onClick={() => setShowSimulator((v) => !v)}
-                >
-                  <FlaskIcon />
-                  {showSimulator ? '隐藏演示模拟器与日志' : '展开演示模拟器与日志'}
-                </button>
-                <span style={{ fontSize: 13.5, color: 'var(--ui-supporting)' }}>
-                  支持拖入本机/U盘文件 · 无人操作 {autoPurgeMins} 分钟自动清理
-                </span>
-              </div>
+            {/* Slim Clean Footer */}
+            <footer className="minimal-footer">
+              <button
+                type="button"
+                className={`lg-pill-btn ${showSimulator ? 'active' : ''}`}
+                onClick={() => setShowSimulator((v) => !v)}
+              >
+                <FlaskIcon size={13} />
+                {showSimulator ? '隐藏日志' : '日志与模拟'}
+              </button>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <button className="ui-btn ui-btn-tonal" onClick={() => setCollapsedDock(true)}>
-                  <CollapseIcon />
-                  收起为角落悬浮窗
-                </button>
-              </div>
+              <button type="button" className="lg-pill-btn" onClick={() => setCollapsedDock(true)}>
+                <CollapseIcon size={13} />
+                收起悬浮窗
+              </button>
             </footer>
           </div>
         </>
       )}
 
-      {/* Global Drag & Drop Overlay */}
+      {/* Global Drag & Drop Liquid Glass Overlay */}
       {dragHovering && (
         <div className="dropzone-overlay">
-          <div className="dropzone-box">
-            <UploadIcon size={40} />
-            <div className="dropzone-title">松手即加入本次会议文件栏</div>
-            <div className="dropzone-sub">加入后可全屏批注演示，或通过 AirDrop / 小米互传离线发给参会者手机</div>
+          <div className="dropzone-box lg-surface">
+            <UploadIcon size={36} />
+            <div className="dropzone-title">松手即可添加文件</div>
+            <div className="dropzone-sub">可立即在大屏演示，或点击雷达上的手机离线发出</div>
           </div>
         </div>
       )}
 
-      {/* Safe Approval Dialog (Works seamlessly from any view) */}
+      {/* Privacy-First Incoming Approval Modal (Liquid Glass) */}
       {currentApproval && (
         <div className="scrim" role="dialog" aria-modal="true">
-          <div className="dialog-card">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+          <div className="dialog-card lg-surface">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
               <span className={`ui-chip ${currentApproval.protocol === 'air-drop' ? 'ui-chip-primary' : 'ui-chip-warn'}`}>
-                {currentApproval.protocol === 'air-drop' ? 'Apple AirDrop 离线直连' : '小米互传 MTA v1 离线直连'}
+                {currentApproval.protocol === 'air-drop' ? 'Apple AirDrop' : '小米互传 MTA v1'}
               </span>
-              <span className="ui-chip">蓝牙信号 {currentApproval.rssiDbm ?? '--'} dBm</span>
+              {currentApproval.rssiDbm !== null && (
+                <span className="ui-chip">信号 {currentApproval.rssiDbm} dBm</span>
+              )}
             </div>
 
             <div>
-              <div className="dialog-title">{currentApproval.peerName} 请求发送文件</div>
-              <div style={{ fontSize: 17, color: 'var(--ui-supporting)', marginTop: 10, fontVariantNumeric: 'tabular-nums' }}>
+              <div className="dialog-title">{currentApproval.peerName} 想向您发送文件</div>
+              <div style={{ fontSize: 14.5, color: 'var(--ui-supporting)', marginTop: 8, fontVariantNumeric: 'tabular-nums' }}>
                 {currentApproval.fileNames.join(' · ')}（{formatBytes(currentApproval.totalBytes)}）
               </div>
             </div>
 
             <div className="privacy-banner">
-              <ShieldIcon size={19} />
-              隐私保护：确认接收前不渲染原图缩略图，防止会议室大屏误展示私人内容。
+              <ShieldIcon size={17} />
+              隐私保护：确认接收前不显示缩略图
             </div>
 
             <div className="dialog-actions">
-              <button className="ui-btn ui-btn-xl ui-btn-surface" onClick={() => handleReject(currentApproval)}>
+              <button className="ui-btn ui-btn-surface" onClick={() => handleReject(currentApproval)}>
                 拒绝
               </button>
-              <button className="ui-btn ui-btn-xl ui-btn-tonal" onClick={() => handleApprove(currentApproval, false)}>
-                仅接收保存
-              </button>
-              <button className="ui-btn ui-btn-xl ui-btn-filled" onClick={() => handleApprove(currentApproval, true)}>
-                <PlayIcon />
-                接收并全屏演示
+              <button className="ui-btn ui-btn-filled" onClick={() => handleApprove(currentApproval, false)}>
+                接受文件
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Silent Visual Receive Success Animation Toast */}
+      {/* Lightweight Toast for Quick Actions */}
       {receiveToast && (
-        <div key={receiveToast.id} className="receive-toast" role="status" aria-live="polite">
-          <div className="receive-toast-badge" aria-hidden="true">
-            <svg width="26" height="26" viewBox="0 0 28 28" fill="none">
-              <circle className="receive-check-circle" cx="14" cy="14" r="11.5" stroke="currentColor" strokeWidth="2.2" />
-              <path
-                className="receive-check-mark"
-                d="M9 14.5L12.6 18L19.4 10.6"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </div>
+        <div key={receiveToast.id} className="receive-toast lg-surface" role="status" aria-live="polite">
+          <span className="ai-spectrum-dot" aria-hidden="true" />
           <div style={{ minWidth: 0, flex: 1 }}>
             <div className="receive-toast-title">{receiveToast.title}</div>
             <div className="receive-toast-detail">{receiveToast.detail}</div>
           </div>
-          {receiveToast.targetFileId && (
-            <button
-              className="ui-btn ui-btn-filled ui-btn-compact"
-              style={{ minHeight: 40, padding: '0 14px', fontSize: 13.5 }}
-              onClick={() => {
-                setPresentingFileId(receiveToast.targetFileId ?? null);
-                setReceiveToast(null);
-              }}
-            >
-              <PlayIcon size={13} />
-              立即演示
-            </button>
-          )}
           <button
             className="remove-icon-btn"
-            style={{ width: 34, height: 34 }}
+            style={{ width: 30, height: 30 }}
             onClick={() => setReceiveToast(null)}
-            aria-label="关闭接收成功提示"
+            aria-label="关闭提示"
           >
-            <CloseIcon size={14} />
+            <CloseIcon size={13} />
           </button>
-          <div className="receive-toast-bar" />
         </div>
       )}
 
@@ -1577,6 +1886,7 @@ export default function App() {
       <TransferGlowOverlay
         stage={glowStage}
         progress={transferProgress}
+        speedLabel={transferSpeedLabel}
         senderName={glowMeta.senderName}
         fileNames={glowMeta.fileNames}
         fileCategory={glowMeta.fileCategory}
@@ -1584,7 +1894,7 @@ export default function App() {
         onConvergenceDone={handleConvergenceDone}
       />
 
-      {/* Stage 3: Native Top-Layer Arrival Action Dialog (Open File / Reveal in Folder) */}
+      {/* Stage 3: Native Top-Layer Liquid Glass Arrival Modal (Open File / Reveal in Folder) */}
       <ReceivedActionDialog
         files={receivedActionFiles}
         onOpenFile={handleOpenNative}
@@ -1593,7 +1903,7 @@ export default function App() {
         onClose={() => setReceivedActionFiles([])}
       />
 
-      {/* Lazy-loaded Secondary Overlays (Zero cold-start overhead when idle) */}
+      {/* Lazy-loaded Secondary Overlays */}
       <Suspense fallback={null}>
         {showAudioTest && <AudioTestDialog onClose={() => setShowAudioTest(false)} />}
 

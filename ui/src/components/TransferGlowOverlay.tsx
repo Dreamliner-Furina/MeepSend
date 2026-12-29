@@ -7,6 +7,7 @@ export type GlowStage = 'idle' | 'receiving' | 'converging';
 interface TransferGlowOverlayProps {
   stage: GlowStage;
   progress: number;
+  speedLabel?: string;
   senderName: string;
   fileNames: string[];
   fileCategory: FileCategory;
@@ -34,13 +35,13 @@ interface BurstSpark {
 }
 
 const AI_PALETTE = [
-  '#FF3B6B',
-  '#FF7A2F',
-  '#F5B014',
-  '#0FC8A8',
-  '#2F88FF',
+  '#FF375F',
+  '#FF7E36',
+  '#F7B500',
+  '#0CC8A8',
+  '#2E86FF',
   '#8254FF',
-  '#DF4EF2',
+  '#E048EB',
 ];
 
 function categoryShortLabel(cat: FileCategory): string {
@@ -60,7 +61,7 @@ function categoryShortLabel(cat: FileCategory): string {
 
 /**
  * Builds a closed rounded-rectangle SVG path starting at top-center going clockwise,
- * so `pathLength="100"` maps 0 -> 100 cleanly around all four window edges.
+ * so `pathLength="100"` maps 0 -> 100 smoothly around all four window edges.
  */
 function buildPerimeterPath(w: number, h: number, inset: number, radius: number): string {
   const x0 = inset;
@@ -107,6 +108,7 @@ function sampleClockwiseFromTopCenter(t: number, w: number, h: number, inset: nu
 export const TransferGlowOverlay: React.FC<TransferGlowOverlayProps> = ({
   stage,
   progress,
+  speedLabel,
   senderName,
   fileNames,
   fileCategory,
@@ -115,8 +117,15 @@ export const TransferGlowOverlay: React.FC<TransferGlowOverlayProps> = ({
 }) => {
   const uid = useId().replace(/:/g, '');
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const gradRef = useRef<SVGLinearGradientElement | null>(null);
   const doneCallbackRef = useRef(onConvergenceDone);
   doneCallbackRef.current = onConvergenceDone;
+
+  // Silky 60fps interpolated progress so both the edge light beam and leading comet orb glide without stepping
+  const targetPctRef = useRef(progress);
+  targetPctRef.current = Math.max(2, Math.min(100, progress));
+  const smoothPctRef = useRef(Math.max(2, Math.min(100, progress)));
+  const [smoothPct, setSmoothPct] = useState(() => Math.max(2, Math.min(100, progress)));
 
   const [viewport, setViewport] = useState(() => ({
     w: typeof window !== 'undefined' ? window.innerWidth : 460,
@@ -134,7 +143,61 @@ export const TransferGlowOverlay: React.FC<TransferGlowOverlayProps> = ({
     return () => window.removeEventListener('resize', updateSize);
   }, [stage]);
 
-  // Stage 2: High-contrast Canvas particle vortex converging from all 4 window edges -> radiant core -> materialize file card
+  // Stage 1: Frame-locked exponential smoothing for fluid 60fps perimeter beam & comet orb motion
+  useEffect(() => {
+    if (stage !== 'receiving') {
+      if (stage === 'converging') {
+        smoothPctRef.current = 100;
+        setSmoothPct(100);
+      } else {
+        smoothPctRef.current = 4;
+        setSmoothPct(4);
+      }
+      return;
+    }
+
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (reducedMotion) {
+      smoothPctRef.current = targetPctRef.current;
+      setSmoothPct(targetPctRef.current);
+      return;
+    }
+
+    let rafId = 0;
+    let lastTime = performance.now();
+    let angle = 0;
+
+    const step = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+
+      // Zero-rerender chromatic spectrum rotation directly on SVG gradient (Apple Intelligence shimmer)
+      angle = (angle + dt * 52) % 360;
+      if (gradRef.current) {
+        gradRef.current.setAttribute('gradientTransform', `rotate(${angle.toFixed(1)} 0.5 0.5)`);
+      }
+
+      const target = targetPctRef.current;
+      const cur = smoothPctRef.current;
+      const factor = 1 - Math.exp(-dt * 11.5);
+      const next = Math.abs(target - cur) < 0.08 ? target : cur + (target - cur) * factor;
+
+      if (Math.abs(next - cur) > 0.02) {
+        smoothPctRef.current = next;
+        setSmoothPct(next);
+      }
+      rafId = window.requestAnimationFrame(step);
+    };
+
+    rafId = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [stage]);
+
+  // Stage 2: 60fps Canvas harmonic particle vortex from all 4 window edges -> luminous core -> Liquid Glass file card
   useEffect(() => {
     if (stage !== 'converging') {
       setMaterializeVisible(false);
@@ -150,7 +213,7 @@ export const TransferGlowOverlay: React.FC<TransferGlowOverlayProps> = ({
       setMaterializeVisible(true);
       const quickTimer = window.setTimeout(() => {
         doneCallbackRef.current();
-      }, 260);
+      }, 240);
       return () => window.clearTimeout(quickTimer);
     }
 
@@ -168,16 +231,16 @@ export const TransferGlowOverlay: React.FC<TransferGlowOverlayProps> = ({
 
     const cx = w / 2;
     const cy = h / 2;
-    const particleCount = 72;
+    const particleCount = 84;
     const particles: ConvergeParticle[] = [];
 
     for (let i = 0; i < particleCount; i++) {
       const frac = i / particleCount;
-      const [sx, sy] = sampleClockwiseFromTopCenter(frac + (Math.random() - 0.5) * 0.014, w, h, 7);
+      const [sx, sy] = sampleClockwiseFromTopCenter(frac + (Math.random() - 0.5) * 0.012, w, h, 6);
       const dx = cx - sx;
       const dy = cy - sy;
-      // Tangential spiral curvature for graceful vortex pull into center
-      const swirl = (i % 2 === 0 ? 1 : -1) * (0.3 + Math.random() * 0.24);
+      // Harmonic vortex curve: alternating gentle spiral pull into center
+      const swirl = (i % 2 === 0 ? 1 : -1) * (0.28 + Math.random() * 0.22);
       const ctrlX = sx + dx * 0.44 - dy * swirl;
       const ctrlY = sy + dy * 0.44 + dx * swirl;
 
@@ -186,23 +249,24 @@ export const TransferGlowOverlay: React.FC<TransferGlowOverlayProps> = ({
         startY: sy,
         ctrlX,
         ctrlY,
-        delay: (i % 9) * 22 + Math.random() * 55,
-        duration: 620 + Math.random() * 200,
-        size: 3.2 + Math.random() * 3.6,
+        // Gentle wave detachment around the perimeter for silky fluid motion
+        delay: (Math.sin(frac * Math.PI * 4) * 0.5 + 0.5) * 140 + Math.random() * 60,
+        duration: 580 + Math.random() * 210,
+        size: 3 + Math.random() * 3.4,
         color: AI_PALETTE[i % AI_PALETTE.length],
-        alpha: 0.88 + Math.random() * 0.12,
+        alpha: 0.9 + Math.random() * 0.1,
       });
     }
 
-    const sparks: BurstSpark[] = Array.from({ length: 20 }, (_, i) => ({
-      angle: (Math.PI * 2 * i) / 20 + (Math.random() - 0.5) * 0.15,
-      dist: 68 + Math.random() * 64,
-      size: 2.8 + Math.random() * 2.4,
+    const sparks: BurstSpark[] = Array.from({ length: 22 }, (_, i) => ({
+      angle: (Math.PI * 2 * i) / 22 + (Math.random() - 0.5) * 0.12,
+      dist: 66 + Math.random() * 68,
+      size: 2.5 + Math.random() * 2.4,
       color: AI_PALETTE[i % AI_PALETTE.length],
     }));
 
-    const TOTAL_MS = 1480;
-    const MATERIALIZE_MS = 820;
+    const TOTAL_MS = 1420;
+    const MATERIALIZE_MS = 760;
     let materialized = false;
     let rafId = 0;
     const startTime = performance.now();
@@ -213,19 +277,17 @@ export const TransferGlowOverlay: React.FC<TransferGlowOverlayProps> = ({
 
       ctx.clearRect(0, 0, w, h);
 
-      // 1. Soft atmospheric scrim so vibrant particles pop sharply on BOTH light & dark themes
+      // Soft translucent studio veil so glowing prismatic streams stand out crisply on pure white
       const veilAlpha =
-        globalT < 0.78 ? Math.min(0.42, globalT * 0.95) : Math.max(0, (1 - globalT) * 1.9);
-      if (veilAlpha > 0.005) {
-        ctx.fillStyle = `rgba(16, 14, 24, ${veilAlpha.toFixed(3)})`;
+        globalT < 0.78 ? Math.min(0.32, globalT * 0.85) : Math.max(0, (1 - globalT) * 1.45);
+      if (veilAlpha > 0.004) {
+        ctx.fillStyle = `rgba(15, 20, 32, ${veilAlpha.toFixed(3)})`;
         ctx.fillRect(0, 0, w, h);
       }
 
       ctx.save();
-      // Use standard `source-over` with luminous halo passes so particles stay vivid over warm light paper
       ctx.globalCompositeOperation = 'source-over';
 
-      // 2. Spiraling particle streams detaching from all 4 window edges toward (cx, cy)
       let arrivedEnergy = 0;
       for (const p of particles) {
         const localMs = elapsed - p.delay;
@@ -235,58 +297,58 @@ export const TransferGlowOverlay: React.FC<TransferGlowOverlayProps> = ({
           arrivedEnergy += 1;
           continue;
         }
-        const ease = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+        // Smooth quintic-blended acceleration into central core
+        const ease = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
         const inv = 1 - ease;
         const x = inv * inv * p.startX + 2 * inv * ease * p.ctrlX + ease * ease * cx;
         const y = inv * inv * p.startY + 2 * inv * ease * p.ctrlY + ease * ease * cy;
 
-        const prevEase = Math.max(0, ease - 0.14);
+        const prevEase = Math.max(0, ease - 0.15);
         const pinv = 1 - prevEase;
         const px = pinv * pinv * p.startX + 2 * pinv * prevEase * p.ctrlX + prevEase * prevEase * cx;
         const py = pinv * pinv * p.startY + 2 * pinv * prevEase * p.ctrlY + prevEase * prevEase * cy;
 
         const fade = u > 0.88 ? (1 - u) / 0.12 : Math.min(1, u / 0.1);
 
-        // Soft outer luminous trail
         const grad = ctx.createLinearGradient(px, py, x, y);
         grad.addColorStop(0, 'rgba(255,255,255,0)');
         grad.addColorStop(1, p.color);
         ctx.strokeStyle = grad;
-        ctx.globalAlpha = p.alpha * fade * 0.92;
-        ctx.lineWidth = p.size * (0.8 + ease * 0.55);
+        ctx.globalAlpha = p.alpha * fade * 0.94;
+        ctx.lineWidth = p.size * (0.78 + ease * 0.52);
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(px, py);
         ctx.lineTo(x, y);
         ctx.stroke();
 
-        // Colored outer aura dot
+        // Soft prismatic outer aura
         ctx.fillStyle = p.color;
-        ctx.globalAlpha = p.alpha * fade * 0.5;
+        ctx.globalAlpha = p.alpha * fade * 0.44;
         ctx.beginPath();
-        ctx.arc(x, y, p.size * 1.45, 0, Math.PI * 2);
+        ctx.arc(x, y, p.size * 1.5, 0, Math.PI * 2);
         ctx.fill();
 
-        // Crisp bright white-hot core
+        // Pure luminous core dot
         ctx.fillStyle = '#FFFFFF';
         ctx.globalAlpha = p.alpha * fade;
         ctx.beginPath();
-        ctx.arc(x, y, p.size * 0.62, 0, Math.PI * 2);
+        ctx.arc(x, y, p.size * 0.58, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // 3. Central luminous singularity building up as particles converge
-      const energyRatio = Math.min(1, arrivedEnergy / (particleCount * 0.62));
-      if (energyRatio > 0.02 && elapsed < 1300) {
+      // Central iridescent singularity
+      const energyRatio = Math.min(1, arrivedEnergy / (particleCount * 0.6));
+      if (energyRatio > 0.02 && elapsed < 1260) {
         const coreFade =
-          elapsed > MATERIALIZE_MS ? Math.max(0, 1 - (elapsed - MATERIALIZE_MS) / 460) : 1;
+          elapsed > MATERIALIZE_MS ? Math.max(0, 1 - (elapsed - MATERIALIZE_MS) / 440) : 1;
         const radius =
-          32 + energyRatio * 84 + (elapsed > MATERIALIZE_MS ? (elapsed - MATERIALIZE_MS) * 0.09 : 0);
+          30 + energyRatio * 88 + (elapsed > MATERIALIZE_MS ? (elapsed - MATERIALIZE_MS) * 0.1 : 0);
         const core = ctx.createRadialGradient(cx, cy, 4, cx, cy, radius);
         core.addColorStop(0, `rgba(255, 255, 255, ${(0.96 * energyRatio * coreFade).toFixed(3)})`);
-        core.addColorStop(0.32, `rgba(130, 84, 255, ${(0.76 * energyRatio * coreFade).toFixed(3)})`);
-        core.addColorStop(0.65, `rgba(255, 59, 107, ${(0.42 * energyRatio * coreFade).toFixed(3)})`);
-        core.addColorStop(1, 'rgba(47, 136, 255, 0)');
+        core.addColorStop(0.32, `rgba(130, 84, 255, ${(0.72 * energyRatio * coreFade).toFixed(3)})`);
+        core.addColorStop(0.65, `rgba(46, 134, 255, ${(0.38 * energyRatio * coreFade).toFixed(3)})`);
+        core.addColorStop(1, 'rgba(255, 55, 95, 0)');
         ctx.globalAlpha = 1;
         ctx.fillStyle = core;
         ctx.beginPath();
@@ -294,7 +356,7 @@ export const TransferGlowOverlay: React.FC<TransferGlowOverlayProps> = ({
         ctx.fill();
       }
 
-      // 4. Crystallization shockwave + outward micro-sparks as file emblem materializes
+      // Crystallization glass ripple + micro-sparks when file emblem materializes
       if (elapsed >= MATERIALIZE_MS) {
         if (!materialized) {
           materialized = true;
@@ -304,10 +366,17 @@ export const TransferGlowOverlay: React.FC<TransferGlowOverlayProps> = ({
         const bEase = 1 - Math.pow(1 - bT, 3);
         const ringAlpha = Math.max(0, (1 - bT) * 0.85);
 
-        ctx.strokeStyle = `rgba(176, 132, 255, ${ringAlpha.toFixed(3)})`;
-        ctx.lineWidth = 3.2 * (1 - bT * 0.55);
+        ctx.strokeStyle = `rgba(255, 255, 255, ${ringAlpha.toFixed(3)})`;
+        ctx.lineWidth = 2.8 * (1 - bT * 0.55);
         ctx.beginPath();
-        ctx.arc(cx, cy, 26 + bEase * 114, 0, Math.PI * 2);
+        ctx.arc(cx, cy, 24 + bEase * 118, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Secondary iridescent refraction echo ring
+        ctx.strokeStyle = `rgba(130, 84, 255, ${(ringAlpha * 0.55).toFixed(3)})`;
+        ctx.lineWidth = 1.6 * (1 - bT * 0.4);
+        ctx.beginPath();
+        ctx.arc(cx, cy, 16 + bEase * 84, 0, Math.PI * 2);
         ctx.stroke();
 
         for (const sp of sparks) {
@@ -338,9 +407,10 @@ export const TransferGlowOverlay: React.FC<TransferGlowOverlayProps> = ({
 
   if (stage === 'idle') return null;
 
-  const clamped = Math.max(3, Math.min(100, Math.round(progress)));
+  const displayFloat = Math.max(2, Math.min(100, smoothPct));
+  const displayPctInt = Math.round(displayFloat);
   const pathD = buildPerimeterPath(viewport.w, viewport.h, 4, 14);
-  const [headX, headY] = sampleClockwiseFromTopCenter(clamped / 100, viewport.w, viewport.h, 4);
+  const [headX, headY] = sampleClockwiseFromTopCenter(displayFloat / 100, viewport.w, viewport.h, 4);
   const primaryName = fileNames[0] ?? '会议文件';
   const extraCount = fileNames.length > 1 ? ` 等 ${fileNames.length} 份` : '';
 
@@ -349,10 +419,10 @@ export const TransferGlowOverlay: React.FC<TransferGlowOverlayProps> = ({
       className={`ai-transfer-overlay ${stage === 'converging' ? 'stage-converging' : 'stage-receiving'}`}
       aria-live="polite"
     >
-      {/* Layer 1: Subtle Apple Intelligence Ambient Rim (gentle halo so the vivid progress arc stands out) */}
+      {/* Layer 1: Subtle Apple Intelligence Ambient Rim */}
       <div className="ai-edge-aura" aria-hidden="true" />
 
-      {/* Layer 2: Exact Perimeter Progress Marquee SVG (traces 0% -> 100% clockwise from top center) */}
+      {/* Layer 2: Silky 60fps Perimeter Progress Marquee SVG */}
       <svg
         className="ai-perimeter-svg"
         width={viewport.w}
@@ -362,16 +432,16 @@ export const TransferGlowOverlay: React.FC<TransferGlowOverlayProps> = ({
         aria-hidden="true"
       >
         <defs>
-          <linearGradient id={`aiGrad-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#FF3B6B" />
-            <stop offset="24%" stopColor="#FF8840" />
-            <stop offset="48%" stopColor="#0FC8A8" />
-            <stop offset="72%" stopColor="#2F88FF" />
-            <stop offset="92%" stopColor="#8A5BFF" />
-            <stop offset="100%" stopColor="#FF3B6B" />
+          <linearGradient ref={gradRef} id={`aiGrad-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#FF375F" />
+            <stop offset="22%" stopColor="#FF7E36" />
+            <stop offset="46%" stopColor="#0CC8A8" />
+            <stop offset="70%" stopColor="#2E86FF" />
+            <stop offset="90%" stopColor="#8254FF" />
+            <stop offset="100%" stopColor="#FF375F" />
           </linearGradient>
-          <filter id={`aiBloom-${uid}`} x="-12%" y="-12%" width="124%" height="124%">
-            <feGaussianBlur stdDeviation="5.5" result="blur" />
+          <filter id={`aiBloom-${uid}`} x="-16%" y="-16%" width="132%" height="132%">
+            <feGaussianBlur stdDeviation="6.5" result="blur" />
             <feMerge>
               <feMergeNode in="blur" />
               <feMergeNode in="SourceGraphic" />
@@ -379,68 +449,79 @@ export const TransferGlowOverlay: React.FC<TransferGlowOverlayProps> = ({
           </filter>
         </defs>
 
-        {/* Subtle unlit perimeter guide rail */}
+        {/* Faint full-edge standby rail */}
         <path
           d={pathD}
           pathLength={100}
           stroke={`url(#aiGrad-${uid})`}
-          strokeWidth="2.5"
-          strokeOpacity="0.18"
+          strokeWidth="2.4"
+          strokeOpacity="0.16"
           strokeLinecap="round"
         />
 
-        {/* Wide iridescent bloom along the completed progress edge */}
+        {/* Layer 1: Wide ambient Apple Intelligence edge bleed */}
         <path
           d={pathD}
           pathLength={100}
           stroke={`url(#aiGrad-${uid})`}
-          strokeWidth="12"
-          strokeOpacity="0.58"
+          strokeWidth="16"
+          strokeOpacity="0.34"
           strokeLinecap="round"
           strokeDasharray="100 100"
-          strokeDashoffset={100 - clamped}
+          strokeDashoffset={100 - displayFloat}
           filter={`url(#aiBloom-${uid})`}
-          className="ai-progress-stroke"
         />
 
-        {/* Crisp vivid rainbow progress ribbon */}
+        {/* Layer 2: Vivid fluid prismatic progress ribbon */}
         <path
           d={pathD}
           pathLength={100}
           stroke={`url(#aiGrad-${uid})`}
-          strokeWidth="5.5"
+          strokeWidth="5.4"
           strokeLinecap="round"
           strokeDasharray="100 100"
-          strokeDashoffset={100 - clamped}
-          className="ai-progress-stroke"
+          strokeDashoffset={100 - displayFloat}
         />
 
-        {/* Kinetic marquee shimmer sweeping continuously along perimeter */}
+        {/* Layer 3: Crisp luminous specular core highlight along active progress */}
+        <path
+          d={pathD}
+          pathLength={100}
+          stroke="#FFFFFF"
+          strokeOpacity="0.45"
+          strokeWidth="1.9"
+          strokeLinecap="round"
+          strokeDasharray="100 100"
+          strokeDashoffset={100 - displayFloat}
+        />
+
+        {/* Kinetic flowing marquee shimmer */}
         {stage === 'receiving' && (
           <path
             d={pathD}
             pathLength={100}
             stroke="#FFFFFF"
-            strokeOpacity="0.82"
-            strokeWidth="3"
+            strokeOpacity="0.88"
+            strokeWidth="2.8"
             strokeLinecap="round"
             strokeDasharray="10 90"
             className="ai-marquee-runner"
           />
         )}
 
-        {/* Luminous leading comet orb at the exact current progress tip */}
+        {/* Frame-locked glowing leading comet orb */}
         {stage === 'receiving' && (
           <g className="ai-progress-head">
-            <circle cx={headX} cy={headY} r="10" fill="#8A5BFF" fillOpacity="0.45" filter={`url(#aiBloom-${uid})`} />
-            <circle cx={headX} cy={headY} r="4.5" fill="#FFFFFF" />
+            <circle cx={headX} cy={headY} r="12" fill="#8254FF" fillOpacity="0.42" filter={`url(#aiBloom-${uid})`} />
+            <circle cx={headX} cy={headY} r="6.8" fill="#2E86FF" fillOpacity="0.45" />
+            <circle cx={headX} cy={headY} r="4.2" fill="#FFFFFF" />
           </g>
         )}
       </svg>
 
-      {/* Bottom-edge sleek floating live progress capsule during Stage 1 (never covers header) */}
+      {/* Bottom-edge Liquid Glass live progress capsule */}
       {stage === 'receiving' && (
-        <div className="ai-progress-pill" role="status">
+        <div className="ai-progress-pill lg-surface" role="status">
           <span className="ai-spectrum-dot" aria-hidden="true" />
           <div className="ai-progress-pill-text">
             <span className="ai-progress-pill-title">
@@ -449,18 +530,19 @@ export const TransferGlowOverlay: React.FC<TransferGlowOverlayProps> = ({
             <span className="ai-progress-pill-sub">
               {primaryName}
               {extraCount}
+              {speedLabel ? ` · ${speedLabel}` : ''}
             </span>
           </div>
-          <span className="ai-progress-pill-pct">{clamped}%</span>
+          <span className="ai-progress-pill-pct">{displayPctInt}%</span>
         </div>
       )}
 
-      {/* Stage 2 Canvas: Spiral luminous particles converging from all 4 edges to center */}
+      {/* Stage 2 Canvas: Spiral luminous particles converging from all 4 edges */}
       {stage === 'converging' && <canvas ref={canvasRef} className="ai-particle-canvas" aria-hidden="true" />}
 
-      {/* Stage 2c: Materialized File Emblem emerging from converged particles */}
+      {/* Stage 2c: Liquid Glass Materialized File Emblem emerging from converged core */}
       {stage === 'converging' && materializeVisible && (
-        <div className="ai-materialized-file" role="status">
+        <div className="ai-materialized-file lg-surface" role="status">
           <div className={`ai-materialized-badge ${fileCategory}`}>
             <span>{categoryShortLabel(fileCategory)}</span>
           </div>
@@ -468,7 +550,7 @@ export const TransferGlowOverlay: React.FC<TransferGlowOverlayProps> = ({
             {primaryName}
             {extraCount}
           </div>
-          <div className="ai-materialized-sub">粒子汇聚完成 · 正在就绪</div>
+          <div className="ai-materialized-sub">文件已凝聚就绪</div>
         </div>
       )}
     </div>

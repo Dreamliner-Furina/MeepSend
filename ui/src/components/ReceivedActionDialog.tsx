@@ -85,7 +85,7 @@ export const ReceivedActionDialog: React.FC<ReceivedActionDialogProps> = ({
   return (
     <dialog
       ref={dialogRef}
-      className="received-action-dialog"
+      className="received-action-dialog lg-surface"
       aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();
