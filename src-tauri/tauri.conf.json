@@ -14,10 +14,11 @@
       {
         "label": "main",
         "title": "MeepSend · 会议室离线快传",
-        "width": 1240,
-        "height": 800,
-        "minWidth": 900,
-        "minHeight": 620,
+        "width": 460,
+        "height": 680,
+        "minWidth": 400,
+        "minHeight": 560,
+        "center": true,
         "resizable": true,
         "decorations": true,
         "alwaysOnTop": false

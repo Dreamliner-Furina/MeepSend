@@ -3,7 +3,9 @@ import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useStat
 import {
   CloseIcon,
   CollapseIcon,
+  ExternalOpenIcon,
   FlaskIcon,
+  FolderIcon,
   GuideIcon,
   MeepBadge,
   NoteIcon,
@@ -18,6 +20,8 @@ import {
   VolumeIcon,
 } from './components/MeepMark';
 import { ShinyBadge, SlidingNumber, SpotlightCard } from './components/MotionPrimitives';
+import { GlowStage, TransferGlowOverlay } from './components/TransferGlowOverlay';
+import { ReceivedActionDialog } from './components/ReceivedActionDialog';
 import type {
   ClaudeAccent,
   ColorMode,
@@ -48,6 +52,7 @@ import { invokeDesktop, isTauriRuntime } from './lib/bridge';
 import {
   BoardFile,
   CoordinatorLog,
+  FileCategory,
   NicPhase,
   RSSI_THRESHOLDS,
   RssiPreset,
@@ -57,6 +62,20 @@ import {
   formatBytes,
   protocolBadgeLabel,
 } from './lib/types';
+
+type PolledEngineEvent =
+  | { kind: 'asked'; request: TransferRequest }
+  | { kind: 'progress'; transferId: string; done: number; total: number | null }
+  | { kind: 'stored'; transferId: string; files: BoardFile[] }
+  | { kind: 'lost'; transferId: string; reason: string }
+  | { kind: 'log'; level: 'info' | 'warn' | 'success'; message: string };
+
+interface GlowMeta {
+  senderName: string;
+  fileNames: string[];
+  fileCategory: FileCategory;
+  protocol: TransferProtocol;
+}
 
 const STORAGE_KEY = 'meepsend_board_prefs_v2';
 
@@ -168,6 +187,14 @@ export default function App() {
   const [files, setFiles] = useState<BoardFile[]>([]);
   const [presentingFileId, setPresentingFileId] = useState<string | null>(null);
   const [runtimeDiag, setRuntimeDiag] = useState<RuntimeDiagnostics | null>(null);
+  const [glowStage, setGlowStage] = useState<GlowStage>('idle');
+  const [glowMeta, setGlowMeta] = useState<GlowMeta>({
+    senderName: '',
+    fileNames: [],
+    fileCategory: 'other',
+    protocol: 'air-drop',
+  });
+  const [receivedActionFiles, setReceivedActionFiles] = useState<BoardFile[]>([]);
   const [logs, setLogs] = useState<CoordinatorLog[]>([
     {
       id: 'init-1',
@@ -187,6 +214,9 @@ export default function App() {
   const toastTimerRef = useRef<number | null>(null);
   const freshTimerRef = useRef<number | null>(null);
   const startExecutionRef = useRef<(req: TransferRequest, autoPresent: boolean) => void>(() => {});
+  const pendingModalFilesRef = useRef<BoardFile[]>([]);
+  const activeRealTransferRef = useRef<TransferRequest | null>(null);
+  const receiveOfferRef = useRef<(req: TransferRequest) => void>(() => {});
 
   const activeAccent = designStyle === 'claude' ? claudeAccent : googleAccent;
   const isEditorial = designStyle === 'claude';
@@ -378,6 +408,124 @@ export default function App() {
     setNicPhase(next);
   }, []);
 
+  const handleConvergenceDone = useCallback(() => {
+    setGlowStage('idle');
+    const arrived = pendingModalFilesRef.current;
+    pendingModalFilesRef.current = [];
+    if (arrived.length > 0) {
+      setReceivedActionFiles(arrived);
+    }
+  }, []);
+
+  const completeInboundArrival = useCallback(
+    (
+      arrivedFiles: BoardFile[],
+      senderName: string,
+      protocol: TransferProtocol,
+      autoPresent: boolean,
+    ) => {
+      if (arrivedFiles.length === 0) return;
+      const newIds = arrivedFiles.map((f) => f.id);
+      setFiles((prev) => [...arrivedFiles, ...prev]);
+      setFreshFileIds(newIds);
+      if (freshTimerRef.current !== null) window.clearTimeout(freshTimerRef.current);
+      freshTimerRef.current = window.setTimeout(() => {
+        setFreshFileIds([]);
+        freshTimerRef.current = null;
+      }, 2600);
+      lastActivityRef.current = Date.now();
+
+      pushLog('success', `已安全接收来自 ${senderName} 的 ${arrivedFiles.map((f) => f.name).join(', ')}`);
+
+      if (receiveAnimEnabled) {
+        pendingModalFilesRef.current = arrivedFiles;
+        setGlowMeta({
+          senderName,
+          fileNames: arrivedFiles.map((f) => f.name),
+          fileCategory: arrivedFiles[0].category,
+          protocol,
+        });
+        setTransferProgress(100);
+        setGlowStage('converging');
+      } else {
+        setGlowStage('idle');
+        if (autoPresent && arrivedFiles[0]) {
+          setPresentingFileId(arrivedFiles[0].id);
+        } else {
+          setReceivedActionFiles(arrivedFiles);
+        }
+      }
+    },
+    [pushLog, receiveAnimEnabled],
+  );
+
+  // Poll live backend events (`asked` / `progress` / `stored` / `lost` / `log`) from `nekodrop-engine.exe`
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let alive = true;
+    let polling = false;
+
+    const tick = async () => {
+      if (!alive || polling) return;
+      polling = true;
+      try {
+        const events = await invokeDesktop<PolledEngineEvent[]>('poll_engine_events');
+        if (!alive || !events || events.length === 0) return;
+
+        for (const ev of events) {
+          if (ev.kind === 'asked') {
+            receiveOfferRef.current(ev.request);
+          } else if (ev.kind === 'progress') {
+            const pct =
+              ev.total && ev.total > 0
+                ? Math.min(99, Math.max(8, Math.round((ev.done / ev.total) * 100)))
+                : null;
+            setTransferProgress((prev) => (pct !== null ? pct : Math.min(95, Math.max(12, prev + 7))));
+            if (receiveAnimEnabled) {
+              setGlowStage((stage) => (stage === 'converging' ? stage : 'receiving'));
+            }
+          } else if (ev.kind === 'stored') {
+            const normalized: BoardFile[] = ev.files.map((f) => ({
+              ...f,
+              category: categoryOf(f.name),
+            }));
+            const currentReq = activeRealTransferRef.current;
+            const sender = normalized[0]?.senderName ?? currentReq?.peerName ?? '附近 Apple 设备';
+            const proto: TransferProtocol =
+              currentReq?.protocol ?? (normalized[0]?.protocol === 'xiaomi-mta-v1' ? 'xiaomi-mta-v1' : 'air-drop');
+            activeRealTransferRef.current = null;
+            setActiveTransfer(null);
+            updatePhase('idle-windows-owned');
+            completeInboundArrival(normalized, sender, proto, false);
+          } else if (ev.kind === 'lost') {
+            if (activeRealTransferRef.current?.id === ev.transferId) {
+              activeRealTransferRef.current = null;
+              setActiveTransfer(null);
+              setTransferProgress(0);
+              updatePhase('idle-windows-owned');
+            }
+            setAwaitingApproval((prev) => prev.filter((item) => item.id !== ev.transferId));
+            setGlowStage('idle');
+            pushLog('warn', `传输中断或已取消：${ev.reason}`);
+          } else if (ev.kind === 'log') {
+            pushLog(ev.level, ev.message);
+          }
+        }
+      } finally {
+        polling = false;
+      }
+    };
+
+    const timerId = window.setInterval(() => {
+      void tick();
+    }, 320);
+
+    return () => {
+      alive = false;
+      window.clearInterval(timerId);
+    };
+  }, [completeInboundArrival, pushLog, receiveAnimEnabled, updatePhase]);
+
   const runNextFromQueue = useCallback(() => {
     const next = queueRef.current.shift();
     setPendingQueue([...queueRef.current]);
@@ -393,7 +541,28 @@ export default function App() {
   const startExecution = useCallback(
     (req: TransferRequest, autoPresent: boolean) => {
       setActiveTransfer(req);
-      setTransferProgress(8);
+      setTransferProgress(10);
+
+      if (req.direction === 'inbound' && receiveAnimEnabled) {
+        setGlowMeta({
+          senderName: req.peerName,
+          fileNames: req.fileNames,
+          fileCategory: categoryOf(req.fileNames[0] ?? ''),
+          protocol: req.protocol,
+        });
+        setGlowStage('receiving');
+      }
+
+      // Real desktop transfer driven by `nekodrop-engine.exe` stdout progress & stored events
+      if (isTauriRuntime() && (req.id.startsWith('airdrop:') || req.id.startsWith('mtav1:'))) {
+        activeRealTransferRef.current = req;
+        updatePhase(req.protocol === 'air-drop' ? 'active-air-drop' : 'active-mta-v1');
+        pushLog(
+          'info',
+          `已确认接收 [${req.protocol === 'air-drop' ? 'AirDrop' : '小米 MTA v1'}] ${req.peerName}: ${req.fileNames.join(', ')}`,
+        );
+        return;
+      }
 
       const beginTransferPhase = () => {
         updatePhase(req.protocol === 'air-drop' ? 'active-air-drop' : 'active-mta-v1');
@@ -402,9 +571,9 @@ export default function App() {
           `开始${req.direction === 'inbound' ? '接收' : '跨生态发出'} [${req.protocol === 'air-drop' ? 'AirDrop' : '小米 MTA v1'}] ${req.peerName}: ${req.fileNames.join(', ')}`,
         );
 
-        let pct = 15;
+        let pct = 14;
         const timer = window.setInterval(() => {
-          pct += 22;
+          pct += 18;
           if (pct >= 100) {
             window.clearInterval(timer);
             timersRef.current.delete(timer);
@@ -415,23 +584,13 @@ export default function App() {
                 id: `${req.id}-${idx}`,
                 name,
                 localPath: `%LOCALAPPDATA%\\MeepSend\\sessions\\active\\${name}`,
-                sizeBytes: Math.round(req.totalBytes / req.fileNames.length),
+                sizeBytes: Math.round(req.totalBytes / Math.max(1, req.fileNames.length)),
                 category: categoryOf(name),
                 senderName: req.peerName,
                 protocol: req.protocol,
                 receivedAtMs: Date.now(),
               }));
-              setFiles((prev) => [...newFiles, ...prev]);
-              triggerReceiveFeedback(
-                newFiles.length > 1 ? `已静默接收 ${newFiles.length} 份会议文件` : '文件接收成功',
-                `${req.peerName} · ${req.fileNames.join('、')}`,
-                newFiles.map((f) => f.id),
-                newFiles[0]?.id,
-              );
-              pushLog('success', `已安全接收来自 ${req.peerName} 的 ${req.fileNames.join(', ')}`);
-              if (autoPresent && newFiles[0]) {
-                setPresentingFileId(newFiles[0].id);
-              }
+              completeInboundArrival(newFiles, req.peerName, req.protocol, autoPresent);
             } else {
               triggerReceiveFeedback(
                 '已离线回传至手机',
@@ -461,7 +620,7 @@ export default function App() {
           } else {
             setTransferProgress(pct);
           }
-        }, 300);
+        }, 260);
         timersRef.current.add(timer);
       };
 
@@ -471,13 +630,21 @@ export default function App() {
         const acqTimer = window.setTimeout(() => {
           timersRef.current.delete(acqTimer);
           beginTransferPhase();
-        }, 800);
+        }, 520);
         timersRef.current.add(acqTimer);
       } else {
         beginTransferPhase();
       }
     },
-    [idleKeepaliveSecs, pushLog, runNextFromQueue, triggerReceiveFeedback, updatePhase],
+    [
+      completeInboundArrival,
+      idleKeepaliveSecs,
+      pushLog,
+      receiveAnimEnabled,
+      runNextFromQueue,
+      triggerReceiveFeedback,
+      updatePhase,
+    ],
   );
   startExecutionRef.current = startExecution;
 
@@ -501,6 +668,7 @@ export default function App() {
     (req: TransferRequest) => {
       if (doNotDisturb) {
         pushLog('warn', `会议免打扰已开启，已静默拒绝 ${req.peerName} 的传输请求`);
+        void invokeDesktop('reject_transfer', { transferId: req.id });
         return;
       }
       const threshold = RSSI_THRESHOLDS[rssiPreset].dbm;
@@ -510,13 +678,25 @@ export default function App() {
           'warn',
           `超出接收距离范围 (${RSSI_THRESHOLDS[rssiPreset].label})，已拦截隔壁设备 ${req.peerName} (${req.rssiDbm} dBm)`,
         );
+        void invokeDesktop('reject_transfer', { transferId: req.id });
         return;
       }
-      setAwaitingApproval((prev) => [...prev, req]);
+      setAwaitingApproval((prev) => (prev.some((x) => x.id === req.id) ? prev : [...prev, req]));
+      if (receiveAnimEnabled && !activeTransfer) {
+        setGlowMeta({
+          senderName: req.peerName,
+          fileNames: req.fileNames,
+          fileCategory: categoryOf(req.fileNames[0] ?? ''),
+          protocol: req.protocol,
+        });
+        setTransferProgress(6);
+        setGlowStage('receiving');
+      }
       pushLog('info', `收到来件待确认：${req.peerName} (${req.rssiDbm ?? '--'} dBm)`);
     },
-    [doNotDisturb, pushLog, rssiPreset],
+    [activeTransfer, doNotDisturb, pushLog, receiveAnimEnabled, rssiPreset],
   );
+  receiveOfferRef.current = receiveIncomingOffer;
 
   const handleApprove = (req: TransferRequest, autoPresent: boolean) => {
     setAwaitingApproval((prev) => prev.filter((item) => item.id !== req.id));
@@ -525,7 +705,14 @@ export default function App() {
   };
 
   const handleReject = (req: TransferRequest) => {
-    setAwaitingApproval((prev) => prev.filter((item) => item.id !== req.id));
+    setAwaitingApproval((prev) => {
+      const next = prev.filter((item) => item.id !== req.id);
+      if (next.length === 0 && !activeTransfer) {
+        setGlowStage('idle');
+        setTransferProgress(0);
+      }
+      return next;
+    });
     void invokeDesktop('reject_transfer', { transferId: req.id });
     pushLog('warn', `已在会议大屏拒绝来自 ${req.peerName} 的文件`);
   };
@@ -566,8 +753,19 @@ export default function App() {
   const handleOpenNative = (file: BoardFile) => {
     if (isTauriRuntime()) {
       void invokeDesktop('open_file_native', { localPath: file.localPath });
+    } else {
+      setPresentingFileId(file.id);
     }
-    pushLog('info', `请求调用系统默认软件打开：${file.name}`);
+    pushLog('info', `直接打开文件：${file.name}`);
+  };
+
+  const handleOpenFolder = (file: BoardFile) => {
+    if (isTauriRuntime()) {
+      void invokeDesktop('open_containing_folder', { localPath: file.localPath });
+    } else {
+      triggerReceiveFeedback('所在文件夹位置', file.localPath);
+    }
+    pushLog('info', `打开文件所在文件夹：${file.localPath}`);
   };
 
   const handleConfirmRelay = (selectedFiles: BoardFile[], targetProtocol: TransferProtocol) => {
@@ -1172,19 +1370,39 @@ export default function App() {
                           title={file.pinned ? '取消置顶' : '置顶到待讲最前'}
                           aria-label={file.pinned ? '取消置顶' : '置顶到待讲最前'}
                         >
-                          <PinIcon size={16} filled={Boolean(file.pinned)} />
-                        </button>
-                        <button className="ui-btn ui-btn-filled" onClick={() => setPresentingFileId(file.id)}>
-                          <PlayIcon />
-                          全屏演示
+                          <PinIcon size={15} filled={Boolean(file.pinned)} />
                         </button>
                         <button
-                          className="ui-btn ui-btn-tonal"
+                          className="ui-btn ui-btn-filled ui-btn-compact"
+                          onClick={() => handleOpenNative(file)}
+                          title="使用系统默认应用直接打开文件"
+                        >
+                          <ExternalOpenIcon size={15} />
+                          打开
+                        </button>
+                        <button
+                          className="ui-btn ui-btn-surface ui-btn-compact"
+                          onClick={() => handleOpenFolder(file)}
+                          title="打开文件所在的系统文件夹并选中该文件"
+                        >
+                          <FolderIcon size={15} />
+                          文件夹
+                        </button>
+                        <button
+                          className="ui-btn ui-btn-tonal ui-btn-compact"
+                          onClick={() => setPresentingFileId(file.id)}
+                          title="在 MeepSend 内全屏批注演示"
+                        >
+                          <PlayIcon size={13} />
+                          演示
+                        </button>
+                        <button
+                          className="ui-btn ui-btn-surface ui-btn-compact"
                           onClick={() => setRelayTargetFile(file)}
                           title="支持苹果 AirDrop 与小米互传跨生态接力发回或批量打包"
                         >
-                          <SendIcon />
-                          跨端发回
+                          <SendIcon size={14} />
+                          发回
                         </button>
                         <button
                           className="remove-icon-btn"
@@ -1354,6 +1572,26 @@ export default function App() {
           <div className="receive-toast-bar" />
         </div>
       )}
+
+      {/* Apple Intelligence 3-Stage Luminous Perimeter Progress & Particle Convergence Overlay */}
+      <TransferGlowOverlay
+        stage={glowStage}
+        progress={transferProgress}
+        senderName={glowMeta.senderName}
+        fileNames={glowMeta.fileNames}
+        fileCategory={glowMeta.fileCategory}
+        protocol={glowMeta.protocol}
+        onConvergenceDone={handleConvergenceDone}
+      />
+
+      {/* Stage 3: Native Top-Layer Arrival Action Dialog (Open File / Reveal in Folder) */}
+      <ReceivedActionDialog
+        files={receivedActionFiles}
+        onOpenFile={handleOpenNative}
+        onOpenFolder={handleOpenFolder}
+        onPresentInApp={(file) => setPresentingFileId(file.id)}
+        onClose={() => setReceivedActionFiles([])}
+      />
 
       {/* Lazy-loaded Secondary Overlays (Zero cold-start overhead when idle) */}
       <Suspense fallback={null}>
